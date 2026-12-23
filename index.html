@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calculadora Automática - Mercado Livre</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f5f5f5;
+      color: #333;
+      margin: 0;
+      padding: 16px;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #fff;
+      padding: 24px;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+    }
+    h1 {
+      font-size: 22px;
+      text-align: center;
+      margin: 0 0 18px 0;
+      color: #2d3277;
+    }
+    h2 {
+      font-size: 16px;
+      color: #2d3277;
+      margin: 0 0 10px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 600px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-weight: bold;
+      font-size: 13px;
+    }
+    input, select, button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 5px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      box-sizing: border-box;
+      font-size: 14px;
+    }
+    button {
+      background-color: #ffe600;
+      color: #333;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #f2da00;
+    }
+    .btn-secundario {
+      background-color: #2d3277;
+      color: #fff;
+    }
+    .btn-secundario:hover {
+      background-color: #22265c;
+    }
+    .btn-limpar {
+      background-color: #eaeaea;
+      color: #444;
+      margin-top: 8px;
+    }
+    .btn-limpar:hover {
+      background-color: #dcdcdc;
+    }
+    hr {
+      margin: 20px 0;
+      border: none;
+      border-top: 1px solid #e0e0e0;
+    }
+    .secao {
+      background: #fafafa;
+      border: 1px solid #e5e5e5;
+      border-radius: 8px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+    .resultado p {
+      margin: 6px 0;
+      font-size: 14px;
+    }
+    .lucro {
+      font-size: 19px;
+      font-weight: bold;
+      color: #00a650;
+    }
+    .prejuizo {
+      color: #d93025;
+    }
+    .busca-bar {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .busca-bar input {
+      flex: 1;
+      margin-top: 0;
+    }
+    .busca-bar button {
+      width: auto;
+      margin-top: 0;
+      padding: 10px 16px;
+      white-space: nowrap;
+    }
+    .controles-lista {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .controles-lista button {
+      width: auto;
+      margin-top: 0;
+      padding: 6px 12px;
+      font-size: 12px;
+      background-color: #eaeaea;
+      color: #333;
+    }
+    .controles-lista button:hover {
+      background-color: #dcdcdc;
+    }
+    .lista-concorrentes {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lista-concorrentes.recolhida {
+      display: none;
+    }
+    .card-concorrente {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 10px;
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+    .card-concorrente .info {
+      flex: 1;
+      min-width: 180px;
+    }
+    .card-concorrente .preco {
+      font-weight: bold;
+      color: #2d3277;
+      white-space: nowrap;
+    }
+    .card-concorrente .acoes {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .card-concorrente button {
+      width: auto;
+      margin-top: 0;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .btn-copiar {
+      background-color: #eef2ff;
+      color: #2d3277;
+      border: 1px solid #c7d2fe;
+    }
+    .btn-copiar:hover {
+      background-color: #e0e7ff;
+    }
+    .paginacao {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .paginacao button {
+      width: auto;
+      margin-top: 0;
+      padding: 8px 14px;
+      font-size: 13px;
+    }
+    .paginacao button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .nota {
+      font-size: 12px;
+      color: #666;
+      margin-top: 6px;
+    }
+    .status-salvo {
+      font-size: 12px;
+      color: #00a650;
+      text-align: right;
+      margin-bottom: 8px;
+      min-height: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Calculadora Automática - Mercado Livre (2026)</h1>
+    <div id="statusSalvo" class="status-salvo"></div>
+
+    <div class="secao">
+      <h2>1. Dados do Produto e Tarifas</h2>
+      <div class="grid">
+        <div>
+          <label for="categoria">Categoria do Produto</label>
+          <select id="categoria" onchange="calcularLucro(); salvarEstado();"></select>
+        </div>
+        <div>
+          <label for="tipoAnuncio">Tipo de Anúncio</label>
+          <select id="tipoAnuncio" onchange="calcularLucro(); salvarEstado();">
+            <option value="classico">Clássico</option>
+            <option value="premium">Premium (parcelamento sem juros)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label for="modalidadeEnvio">Modalidade de Envio</label>
+          <select id="modalidadeEnvio" onchange="calcularLucro(); salvarEstado();">
+            <option value="full">Full / Coleta / Agência</option>
+            <option value="flex">Envios Flex / Envio Próprio</option>
+          </select>
+        </div>
+        <div>
+          <label for="faixaPeso">Faixa de Peso</label>
+          <select id="faixaPeso" onchange="calcularLucro(); salvarEstado();">
+            <option value="0.5">Até 500 g</option>
+            <option value="1">500 g a 1 kg</option>
+            <option value="2">1 kg a 2 kg</option>
+            <option value="5">2 kg a 5 kg</option>
+            <option value="10">5 kg a 10 kg</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label for="precoVenda">Seu Preço de Venda (R$)</label>
+          <input type="number" id="precoVenda" step="0.01" min="0" placeholder="0,00" oninput="calcularLucro(); salvarEstado();">
+        </div>
+        <div>
+          <label for="frete">Frete Grátis</label>
+          <select id="frete" onchange="calcularLucro(); salvarEstado();">
+            <option value="gratis">Com Frete Grátis (acima de R$ 79)</option>
+            <option value="sem">Sem Frete Grátis</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label for="custoAquisicao">Custo de Aquisição (R$)</label>
+          <input type="number" id="custoAquisicao" step="0.01" min="0" placeholder="0,00" oninput="calcularLucro(); salvarEstado();">
+        </div>
+        <div>
+          <label for="custoFixo">Embalagem / Outros Custos (R$)</label>
+          <input type="number" id="custoFixo" step="0.01" min="0" placeholder="0,00" oninput="calcularLucro(); salvarEstado();">
+        </div>
+      </div>
+
+      <button type="button" onclick="calcularLucro(); salvarEstado();">Calcular Lucro e Margem</button>
+    </div>
+
+    <div class="secao resultado">
+      <h2>2. Resultado do Cálculo</h2>
+      <p id="resAliquota">Alíquota aplicada: 0%</p>
+      <p id="resTarifa">Tarifa do Marketplace: R$ 0,00</p>
+      <p id="resFrete">Custo de Frete / Operacional: R$ 0,00</p>
+      <p id="resCustos">Custo do Produto + Embalagem: R$ 0,00</p>
+      <hr>
+      <p class="lucro" id="resLucro">Lucro Líquido: R$ 0,00</p>
+      <p id="resMargem">Margem Líquida: 0,0%</p>
+      <p id="resComparacao">Comparação com Concorrente: informe um preço de referência abaixo.</p>
+    </div>
+
+    <div class="secao">
+      <h2>3. Comparação de Preços com Concorrentes</h2>
+      <label for="buscaProduto">Pesquisar Produto no Mercado Livre</label>
+      <div class="busca-bar">
+        <input type="text" id="buscaProduto" placeholder="Ex.: Mi Band 10 Xiaomi" onkeydown="if (event.key === 'Enter') pesquisarConcorrentes();">
+        <button type="button" class="btn-secundario" onclick="pesquisarConcorrentes()">Buscar</button>
+      </div>
+      <div class="nota">
+        Dica: o Mercado Livre bloqueia incorporação direta em iframe externo. A busca consulta os anúncios pela API pública quando disponível e também oferece o link direto para abrir a lista completa.
+      </div>
+      <div id="linkBuscaDireta" style="margin-top:8px;"></div>
+
+      <div id="controlesLista" class="controles-lista" style="display:none;">
+        <span id="resumoLista" class="nota" style="margin-top:0;"></span>
+        <button type="button" id="btnRecolherLista" onclick="alternarRecolherLista()">Recolher lista</button>
+      </div>
+
+      <div id="listaConcorrentes" class="lista-concorrentes"></div>
+
+      <div id="paginacaoConcorrentes" class="paginacao" style="display:none;">
+        <button type="button" id="btnPaginaAnterior" onclick="navegarPagina(-1)" style="background:#eaeaea;color:#333;">← Anterior</button>
+        <span id="infoPagina" class="nota" style="margin-top:0;"></span>
+        <button type="button" id="btnProximaPagina" class="btn-secundario" onclick="navegarPagina(1)">Próxima página →</button>
+        <button type="button" id="btnCarregarMais" onclick="carregarMaisResultados()">Carregar mais</button>
+      </div>
+
+      <hr>
+      <div class="grid">
+        <div>
+          <label for="precoConcorrente">Preço de Referência do Concorrente (R$)</label>
+          <input type="number" id="precoConcorrente" step="0.01" min="0" placeholder="0,00" oninput="calcularLucro(); salvarEstado();">
+        </div>
+        <div>
+          <label>&nbsp;</label>
+          <button type="button" class="btn-limpar" onclick="limparDadosSalvos()">Limpar Dados Salvos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'calculadora_ml_estado_v2';
+
+    const CATEGORIAS = [
+      { id: 'eletronicos', nome: 'Eletrônicos e Áudio', classico: 0.11, premium: 0.16 },
+      { id: 'celulares', nome: 'Celulares e Wearables (ex.: Mi Band)', classico: 0.11, premium: 0.16 },
+      { id: 'smartphones', nome: 'Smartphones e Telefones', classico: 0.11, premium: 0.16 },
+      { id: 'informatica', nome: 'Informática e Acessórios', classico: 0.12, premium: 0.17 },
+      { id: 'notebooks', nome: 'Notebooks e Computadores', classico: 0.12, premium: 0.17 },
+      { id: 'casa', nome: 'Casa, Móveis e Decoração', classico: 0.12, premium: 0.17 },
+      { id: 'eletrodomesticos', nome: 'Eletrodomésticos', classico: 0.12, premium: 0.17 },
+      { id: 'beleza', nome: 'Beleza e Cuidado Pessoal', classico: 0.13, premium: 0.18 },
+      { id: 'perfumaria', nome: 'Perfumaria e Cosméticos', classico: 0.13, premium: 0.18 },
+      { id: 'esportes', nome: 'Esportes e Fitness', classico: 0.13, premium: 0.18 },
+      { id: 'suplementos', nome: 'Suplementos e Vitaminas', classico: 0.13, premium: 0.18 },
+      { id: 'moda', nome: 'Roupas, Calçados e Moda', classico: 0.14, premium: 0.19 },
+      { id: 'calcados', nome: 'Calçados, Tênis e Bolsas', classico: 0.14, premium: 0.19 },
+      { id: 'pet', nome: 'Animais / Pet Shop', classico: 0.14, premium: 0.19 },
+      { id: 'automotivo', nome: 'Acessórios para Veículos', classico: 0.13, premium: 0.18 },
+      { id: 'ferramentas', nome: 'Ferramentas e Construção', classico: 0.12, premium: 0.17 },
+      { id: 'brinquedos', nome: 'Brinquedos e Hobbies', classico: 0.13, premium: 0.18 },
+      { id: 'jogos', nome: 'Games e Consoles', classico: 0.12, premium: 0.17 }
+    ];
+
+    const LIMITE_POR_PAGINA = 10;
+    let resultadosSalvos = [];
+    let termoAtual = '';
+    let offsetAtual = 0;
+    let totalResultados = 0;
+    let listaRecolhida = false;
+
+    function formatarBRL(valor) {
+      return (valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function popularCategorias() {
+      const select = document.getElementById('categoria');
+      if (!select) return;
+      select.innerHTML = '';
+      CATEGORIAS.forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat.id;
+        opt.textContent = `${cat.nome} (Clássico ${Math.round(cat.classico * 100)}% / Premium ${Math.round(cat.premium * 100)}%)`;
+        select.appendChild(opt);
+      });
+    }
+
+    function calcularCustoEnvio(precoVenda, modalidade, peso, freteOpcao) {
+      if (precoVenda <= 0) return 0;
+      if (precoVenda < 79) {
+        if (modalidade === 'flex') {
+          return Math.min(precoVenda * 0.5, 6.50);
+        }
+        let operacional = 6.25;
+        if (peso <= 0.5) operacional = 5.65;
+        else if (peso <= 1) operacional = 6.50;
+        else if (peso <= 2) operacional = 8.15;
+        else operacional = 11.90;
+        return precoVenda < 19 ? Math.min(precoVenda * 0.5, operacional) : operacional;
+      }
+      if (freteOpcao === 'sem') return 0;
+      if (peso <= 0.5) return 18.90;
+      if (peso <= 1) return 21.90;
+      if (peso <= 2) return 25.90;
+      if (peso <= 5) return 34.90;
+      return 48.90;
+    }
+
+    function calcularLucro() {
+      const catEl = document.getElementById('categoria');
+      const catId = catEl ? catEl.value : 'eletronicos';
+      const categoria = CATEGORIAS.find(c => c.id === catId) || CATEGORIAS[0];
+      const tipoAnuncio = document.getElementById('tipoAnuncio').value;
+      const modalidade = document.getElementById('modalidadeEnvio').value;
+      const peso = parseFloat(document.getElementById('faixaPeso').value) || 0.5;
+      const freteOpcao = document.getElementById('frete').value;
+      const precoVenda = parseFloat(document.getElementById('precoVenda').value) || 0;
+      const custoAquisicao = parseFloat(document.getElementById('custoAquisicao').value) || 0;
+      const custoFixo = parseFloat(document.getElementById('custoFixo').value) || 0;
+      const precoConcorrente = parseFloat(document.getElementById('precoConcorrente').value) || 0;
+
+      const aliquota = tipoAnuncio === 'premium' ? categoria.premium : categoria.classico;
+      const tarifaMarketplace = precoVenda * aliquota;
+      const custoFrete = calcularCustoEnvio(precoVenda, modalidade, peso, freteOpcao);
+      const totalCustos = custoAquisicao + custoFixo;
+      const lucroLiquido = precoVenda - tarifaMarketplace - custoFrete - totalCustos;
+      const margem = precoVenda > 0 ? (lucroLiquido / precoVenda) * 100 : 0;
+
+      document.getElementById('resAliquota').textContent =
+        `Alíquota aplicada (${categoria.nome} - ${tipoAnuncio === 'premium' ? 'Premium' : 'Clássico'}): ${(aliquota * 100).toFixed(0)}%`;
+      document.getElementById('resTarifa').textContent = 'Tarifa do Marketplace: ' + formatarBRL(tarifaMarketplace);
+      document.getElementById('resFrete').textContent = 'Custo de Frete / Operacional: ' + formatarBRL(custoFrete);
+      document.getElementById('resCustos').textContent = 'Custo do Produto + Embalagem: ' + formatarBRL(totalCustos);
+
+      const resLucroEl = document.getElementById('resLucro');
+      resLucroEl.textContent = 'Lucro Líquido: ' + formatarBRL(lucroLiquido);
+      resLucroEl.className = 'lucro' + (lucroLiquido < 0 ? ' prejuizo' : '');
+      document.getElementById('resMargem').textContent = `Margem Líquida: ${margem.toFixed(1)}%`;
+
+      const compEl = document.getElementById('resComparacao');
+      if (precoConcorrente > 0 && precoVenda > 0) {
+        const diff = precoVenda - precoConcorrente;
+        if (diff > 0) {
+          compEl.textContent = `Você está ${formatarBRL(diff)} ACIMA do concorrente (${formatarBRL(precoConcorrente)}).`;
+        } else if (diff < 0) {
+          compEl.textContent = `Você está ${formatarBRL(Math.abs(diff))} ABAIXO do concorrente (${formatarBRL(precoConcorrente)}).`;
+        } else {
+          compEl.textContent = `Seu preço está IGUAL ao concorrente (${formatarBRL(precoConcorrente)}).`;
+        }
+      } else {
+        compEl.textContent = 'Comparação com Concorrente: pesquise um produto ou informe um preço de referência abaixo.';
+      }
+    }
+
+    function renderizarLinkBuscaDireta(termo) {
+      const linkEl = document.getElementById('linkBuscaDireta');
+      linkEl.innerHTML = '';
+      if (!termo) return;
+      const a = document.createElement('a');
+      a.href = 'https://lista.mercadolivre.com.br/' + encodeURIComponent(termo);
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = `Abrir busca completa de "${termo}" no Mercado Livre ↗`;
+      linkEl.appendChild(a);
+    }
+
+    function alternarRecolherLista() {
+      listaRecolhida = !listaRecolhida;
+      const listaEl = document.getElementById('listaConcorrentes');
+      const btn = document.getElementById('btnRecolherLista');
+      if (listaRecolhida) {
+        listaEl.classList.add('recolhida');
+        btn.textContent = 'Expandir lista';
+      } else {
+        listaEl.classList.remove('recolhida');
+        btn.textContent = 'Recolher lista';
+      }
+    }
+
+    async function copiarTitulo(titulo, btnEl) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(titulo);
+        } else {
+          const temp = document.createElement('textarea');
+          temp.value = titulo;
+          document.body.appendChild(temp);
+          temp.select();
+          document.execCommand('copy');
+          document.body.removeChild(temp);
+        }
+        const textoOriginal = btnEl.textContent;
+        btnEl.textContent = 'Copiado!';
+        setTimeout(() => { btnEl.textContent = textoOriginal; }, 1800);
+      } catch (e) {
+        alert('Não foi possível copiar o título automaticamente.');
+      }
+    }
+
+    async function pesquisarConcorrentes(offset = 0, anexar = false) {
+      const termo = document.getElementById('buscaProduto').value.trim();
+      const listaEl = document.getElementById('listaConcorrentes');
+      const controlesEl = document.getElementById('controlesLista');
+      const paginacaoEl = document.getElementById('paginacaoConcorrentes');
+
+      if (!termo) {
+        listaEl.innerHTML = '<div class="nota">Digite o nome de um produto para pesquisar.</div>';
+        controlesEl.style.display = 'none';
+        paginacaoEl.style.display = 'none';
+        return;
+      }
+
+      termoAtual = termo;
+      offsetAtual = offset;
+      listaRecolhida = false;
+      listaEl.classList.remove('recolhida');
+      const btnRecolher = document.getElementById('btnRecolherLista');
+      if (btnRecolher) btnRecolher.textContent = 'Recolher lista';
+
+      renderizarLinkBuscaDireta(termo);
+
+      if (!anexar) {
+        listaEl.innerHTML = '<div class="nota">Buscando os 10 primeiros anúncios...</div>';
+      }
+
+      try {
+        const apiUrl = `https://api.mercadolibre.com/sites/MLB/search?q=${encodeURIComponent(termo)}&limit=${LIMITE_POR_PAGINA}&offset=${offset}`;
+        const resp = await fetch(apiUrl);
+        if (!resp.ok) throw new Error('Falha na consulta');
+        const dados = await resp.json();
+        totalResultados = (dados.paging && dados.paging.total) ? dados.paging.total : 0;
+
+        const novosItens = (dados.results || []).map(item => ({
+          title: item.title,
+          price: item.price,
+          permalink: item.permalink
+        }));
+
+        resultadosSalvos = anexar ? resultadosSalvos.concat(novosItens) : novosItens;
+        renderizarConcorrentes(resultadosSalvos);
+        atualizarPaginacao();
+        salvarEstado();
+      } catch (err) {
+        listaEl.innerHTML = '<div class="nota">Não foi possível consultar automaticamente (bloqueio de rede/CORS no navegador). Use o link acima para abrir no Mercado Livre e informe o preço de referência abaixo.</div>';
+        controlesEl.style.display = 'none';
+        paginacaoEl.style.display = 'none';
+        salvarEstado();
+      }
+    }
+
+    function navegarPagina(direcao) {
+      const novoOffset = Math.max(0, offsetAtual + (direcao * LIMITE_POR_PAGINA));
+      pesquisarConcorrentes(novoOffset, false);
+    }
+
+    function carregarMaisResultados() {
+      const proximoOffset = offsetAtual + LIMITE_POR_PAGINA;
+      pesquisarConcorrentes(proximoOffset, true);
+    }
+
+    function atualizarPaginacao() {
+      const paginacaoEl = document.getElementById('paginacaoConcorrentes');
+      const controlesEl = document.getElementById('controlesLista');
+      const resumoEl = document.getElementById('resumoLista');
+      const infoPaginaEl = document.getElementById('infoPagina');
+      const btnAnterior = document.getElementById('btnPaginaAnterior');
+      const btnProxima = document.getElementById('btnProximaPagina');
+      const btnCarregarMais = document.getElementById('btnCarregarMais');
+
+      if (!resultadosSalvos || resultadosSalvos.length === 0) {
+        controlesEl.style.display = 'none';
+        paginacaoEl.style.display = 'none';
+        return;
+      }
+
+      const paginaAtual = Math.floor(offsetAtual / LIMITE_POR_PAGINA) + 1;
+      const temProxima = (offsetAtual + LIMITE_POR_PAGINA) < totalResultados;
+
+      controlesEl.style.display = 'flex';
+      resumoEl.textContent = `Exibindo ${resultadosSalvos.length} resultado(s)${totalResultados ? ' de ' + totalResultados : ''}.`;
+      paginacaoEl.style.display = 'flex';
+      infoPaginaEl.textContent = `Página ${paginaAtual}`;
+      btnAnterior.disabled = offsetAtual <= 0;
+      btnProxima.disabled = !temProxima;
+      btnCarregarMais.disabled = !temProxima;
+    }
+
+    function renderizarConcorrentes(lista) {
+      const listaEl = document.getElementById('listaConcorrentes');
+      listaEl.innerHTML = '';
+
+      if (!lista || lista.length === 0) {
+        listaEl.innerHTML = '<div class="nota">Nenhum resultado salvo para esta pesquisa.</div>';
+        return;
+      }
+
+      lista.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'card-concorrente';
+
+        const info = document.createElement('div');
+        info.className = 'info';
+        const link = document.createElement('a');
+        link.href = item.permalink;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = item.title;
+        info.appendChild(link);
+
+        const preco = document.createElement('div');
+        preco.className = 'preco';
+        preco.textContent = formatarBRL(item.price);
+
+        const acoes = document.createElement('div');
+        acoes.className = 'acoes';
+
+        const btnCopiar = document.createElement('button');
+        btnCopiar.type = 'button';
+        btnCopiar.className = 'btn-copiar';
+        btnCopiar.textContent = 'Copiar título';
+        btnCopiar.onclick = () => copiarTitulo(item.title, btnCopiar);
+
+        const btnUsar = document.createElement('button');
+        btnUsar.type = 'button';
+        btnUsar.textContent = 'Usar preço';
+        btnUsar.onclick = () => {
+          document.getElementById('precoConcorrente').value = Number(item.price).toFixed(2);
+          calcularLucro();
+          salvarEstado();
+        };
+
+        acoes.appendChild(btnCopiar);
+        acoes.appendChild(btnUsar);
+
+        card.appendChild(info);
+        card.appendChild(preco);
+        card.appendChild(acoes);
+        listaEl.appendChild(card);
+      });
+    }
+
+    function salvarEstado() {
+      const estado = {
+        categoria: document.getElementById('categoria').value,
+        tipoAnuncio: document.getElementById('tipoAnuncio').value,
+        modalidadeEnvio: document.getElementById('modalidadeEnvio').value,
+        faixaPeso: document.getElementById('faixaPeso').value,
+        precoVenda: document.getElementById('precoVenda').value,
+        frete: document.getElementById('frete').value,
+        custoAquisicao: document.getElementById('custoAquisicao').value,
+        custoFixo: document.getElementById('custoFixo').value,
+        buscaProduto: document.getElementById('buscaProduto').value,
+        precoConcorrente: document.getElementById('precoConcorrente').value,
+        resultadosSalvos
+      };
+
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(estado));
+        const statusEl = document.getElementById('statusSalvo');
+        if (statusEl) statusEl.textContent = 'Pesquisa e cálculo salvos automaticamente neste navegador.';
+      } catch (e) {}
+    }
+
+    function carregarEstado() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const estado = JSON.parse(raw);
+
+        if (estado.categoria && document.getElementById('categoria')) document.getElementById('categoria').value = estado.categoria;
+        if (estado.tipoAnuncio && document.getElementById('tipoAnuncio')) document.getElementById('tipoAnuncio').value = estado.tipoAnuncio;
+        if (estado.modalidadeEnvio && document.getElementById('modalidadeEnvio')) document.getElementById('modalidadeEnvio').value = estado.modalidadeEnvio;
+        if (estado.faixaPeso && document.getElementById('faixaPeso')) document.getElementById('faixaPeso').value = estado.faixaPeso;
+        if (estado.precoVenda !== undefined && document.getElementById('precoVenda')) document.getElementById('precoVenda').value = estado.precoVenda;
+        if (estado.frete && document.getElementById('frete')) document.getElementById('frete').value = estado.frete;
+        if (estado.custoAquisicao !== undefined && document.getElementById('custoAquisicao')) document.getElementById('custoAquisicao').value = estado.custoAquisicao;
+        if (estado.custoFixo !== undefined && document.getElementById('custoFixo')) document.getElementById('custoFixo').value = estado.custoFixo;
+        if (estado.buscaProduto !== undefined && document.getElementById('buscaProduto')) {
+          document.getElementById('buscaProduto').value = estado.buscaProduto;
+          if (estado.buscaProduto.trim()) renderizarLinkBuscaDireta(estado.buscaProduto.trim());
+        }
+        if (estado.precoConcorrente !== undefined && document.getElementById('precoConcorrente')) document.getElementById('precoConcorrente').value = estado.precoConcorrente;
+
+        if (Array.isArray(estado.resultadosSalvos) && estado.resultadosSalvos.length > 0) {
+          resultadosSalvos = estado.resultadosSalvos;
+          renderizarConcorrentes(resultadosSalvos);
+          atualizarPaginacao();
+        }
+
+        const statusEl = document.getElementById('statusSalvo');
+        if (statusEl) statusEl.textContent = 'Última pesquisa restaurada do localStorage.';
+      } catch (e) {}
+    }
+
+    function limparDadosSalvos() {
+      localStorage.removeItem(STORAGE_KEY);
+      resultadosSalvos = [];
+      termoAtual = '';
+      offsetAtual = 0;
+      totalResultados = 0;
+      listaRecolhida = false;
+
+      document.getElementById('precoVenda').value = '';
+      document.getElementById('custoAquisicao').value = '';
+      document.getElementById('custoFixo').value = '';
+      document.getElementById('buscaProduto').value = '';
+      document.getElementById('precoConcorrente').value = '';
+      document.getElementById('listaConcorrentes').innerHTML = '';
+      document.getElementById('listaConcorrentes').classList.remove('recolhida');
+      document.getElementById('linkBuscaDireta').innerHTML = '';
+      document.getElementById('controlesLista').style.display = 'none';
+      document.getElementById('paginacaoConcorrentes').style.display = 'none';
+
+      const statusEl = document.getElementById('statusSalvo');
+      if (statusEl) statusEl.textContent = 'Dados salvos limpos.';
+      calcularLucro();
+    }
+
+    popularCategorias();
+    carregarEstado();
+    calcularLucro();
+  </script>
+</body>
+</html>
