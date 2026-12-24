@@ -28,7 +28,8 @@ const state = {
   modalidadeEnvio: '',
   faixaPeso: '',
   frete: '',
-  modoConcorrente: 'manual',
+  modoConcorrente: 'colar',
+  filtroConcorrente: 'todos', // 'todos' | 'full' | 'freteGratis' | 'premium' | 'classico' | 'lucrativos'
   ordemConcorrentes: 'preco', // 'preco' | 'recente'
   resultadosSalvos: [],
   listaRecolhida: false,
@@ -605,10 +606,202 @@ function adicionarConcorrenteManual() {
   mostrarToast(`Concorrente adicionado (${formatarBRL(preco)})`);
 }
 
+function decodificarQuotedPrintableUTF8(str) {
+  const semQuebras = str.replace(/=\r?\n/g, '');
+  const bytes = [];
+  for (let i = 0; i < semQuebras.length; i++) {
+    if (semQuebras[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(semQuebras.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(semQuebras.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(semQuebras.charCodeAt(i) & 0xff);
+    }
+  }
+  try {
+    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+  } catch (e) {
+    return semQuebras;
+  }
+}
+
+function decodificarMHTML(rawText) {
+  if (!/MIME-Version:|Content-Type:\s*multipart\/related/i.test(rawText.slice(0, 2000))) {
+    return rawText;
+  }
+
+  const boundaryMatch = rawText.match(/boundary="?([^"\r\n;]+)"?/i);
+  if (!boundaryMatch) return rawText;
+
+  const partes = rawText.split('--' + boundaryMatch[1]);
+  for (const parte of partes) {
+    if (/Content-Type:\s*text\/html/i.test(parte)) {
+      const sepMatch = parte.match(/\r?\n\r?\n/);
+      if (!sepMatch) continue;
+      const cabecalho = parte.slice(0, sepMatch.index);
+      const corpo = parte.slice(sepMatch.index + sepMatch[0].length);
+      if (/Content-Transfer-Encoding:\s*quoted-printable/i.test(cabecalho)) {
+        return decodificarQuotedPrintableUTF8(corpo);
+      }
+      return corpo;
+    }
+  }
+  return rawText;
+}
+
+function deduplicarConcorrentes(lista) {
+  const vistos = new Set();
+  const resultado = [];
+  for (const item of lista) {
+    const chaveTitulo = (item.title || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 60);
+    const chave = `${chaveTitulo}|${Number(item.price).toFixed(2)}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    resultado.push(item);
+  }
+  return resultado;
+}
+
+function extrairPrecoElementoAndes(el) {
+  if (!el) return 0;
+  const fracaoEl = el.querySelector('.andes-money-amount__fraction');
+  if (fracaoEl) {
+    const fracao = (fracaoEl.textContent || '').replace(/[^\d]/g, '');
+    const centsEl = el.querySelector('.andes-money-amount__cents');
+    const cents = centsEl ? (centsEl.textContent || '').replace(/[^\d]/g, '') : '';
+    if (fracao) {
+      return parseFloat(cents ? `${fracao}.${cents.padEnd(2, '0').slice(0, 2)}` : fracao) || 0;
+    }
+  }
+  const m = (el.textContent || '').match(/R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i);
+  return m ? parsePrecoTexto(m[1]) : 0;
+}
+
+function extrairConcorrentesDeHTML(rawText) {
+  if (!rawText || typeof DOMParser === 'undefined') return [];
+  const html = decodificarMHTML(rawText);
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const encontrados = [];
+
+  // Select top-level search result items
+  let cards = Array.from(doc.querySelectorAll('li.ui-search-layout__item'));
+  if (cards.length === 0) {
+    cards = Array.from(doc.querySelectorAll('.poly-card, .ui-search-result__wrapper, [class*="ui-search-result"]'))
+      .filter(el => !el.parentElement || !el.parentElement.closest('.poly-card, .ui-search-result__wrapper'));
+  }
+
+  for (const card of cards) {
+    const linkEl =
+      card.querySelector('a.poly-component__title') ||
+      card.querySelector('a.ui-search-link__title-card') ||
+      card.querySelector('a.ui-search-item__group__element') ||
+      card.querySelector('h2 a, h3 a') ||
+      card.querySelector('a[href*="mercadolivre.com.br"]');
+
+    const titleEl =
+      linkEl ||
+      card.querySelector('.poly-component__title, .ui-search-item__title, h2, h3');
+
+    const title = (titleEl ? titleEl.textContent : '').replace(/\s+/g, ' ').trim();
+    if (!title || title.length < 3) continue;
+
+    // Extract current price (excluding crossed-out previous prices and installments)
+    let preco = 0;
+    const currentPriceContainer =
+      card.querySelector('.poly-price__current') ||
+      card.querySelector('.ui-search-price__second-line');
+
+    if (currentPriceContainer) {
+      const amountEl = currentPriceContainer.querySelector('.andes-money-amount') || currentPriceContainer;
+      preco = extrairPrecoElementoAndes(amountEl);
+    }
+
+    if (preco <= 0) {
+      const amounts = Array.from(card.querySelectorAll('.andes-money-amount'))
+        .filter(el => !el.classList.contains('andes-money-amount--previous'))
+        .filter(el => !el.closest('s, del, .poly-price__installments, .ui-search-installments, .poly-phrase-label'));
+      for (const amt of amounts) {
+        preco = extrairPrecoElementoAndes(amt);
+        if (preco > 0) break;
+      }
+    }
+
+    if (preco <= 0) continue;
+
+    let permalink = '';
+    if (linkEl) {
+      const href = linkEl.getAttribute('href') || '';
+      if (/^https?:\/\//i.test(href)) {
+        permalink = href.split('#')[0];
+      }
+    }
+
+    const textoCard = (card.textContent || '').replace(/\s+/g, ' ');
+    const installmentsEl = card.querySelector('.poly-price__installments, .ui-search-installments');
+    const shippingEl = card.querySelector('.poly-component__shipping, .ui-search-item__shipping, .poly-component__shipped-from');
+    const fullSvg = card.querySelector('svg[aria-label*="Full" i], [aria-label*="enviado pelo full" i], [class*="poly-shipping__full"], [class*="ui-search-icon--full"]');
+
+    const textoParcelas = installmentsEl ? installmentsEl.textContent : textoCard;
+    const textoFrete = shippingEl ? shippingEl.textContent : textoCard;
+
+    const premium = /sem\s+juros/i.test(textoParcelas);
+    const freteGratis = /frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis/i.test(textoFrete);
+    const full = Boolean(fullSvg) || /\bfull\b|enviado\s+pelo\s*full/i.test(textoCard);
+
+    encontrados.push({
+      id: Date.now() + Math.random(),
+      title: title.slice(0, 140),
+      price: preco,
+      permalink: normalizarUrlSegura(permalink),
+      full,
+      freteGratis,
+      premium
+    });
+  }
+
+  // JSON-LD fallback if DOM selectors returned nothing
+  if (encontrados.length === 0) {
+    const scripts = Array.from(doc.querySelectorAll('script[type="application/ld+json"]'));
+    for (const sc of scripts) {
+      try {
+        const json = JSON.parse(sc.textContent || '{}');
+        const graph = Array.isArray(json) ? json : (json['@graph'] || [json]);
+        for (const node of graph) {
+          const items = node && node.itemListElement ? node.itemListElement : [node];
+          for (const entry of items) {
+            const prod = entry && entry.item ? entry.item : entry;
+            if (!prod || !prod.name) continue;
+            const offers = Array.isArray(prod.offers) ? prod.offers[0] : prod.offers;
+            const preco = offers ? parseFloat(offers.price) : 0;
+            if (preco > 0) {
+              encontrados.push({
+                id: Date.now() + Math.random(),
+                title: String(prod.name).trim().slice(0, 140),
+                price: preco,
+                permalink: normalizarUrlSegura(prod.url || (offers && offers.url) || ''),
+                full: false,
+                freteGratis: false,
+                premium: false
+              });
+            }
+          }
+        }
+      } catch (e) {}
+    }
+  }
+
+  return deduplicarConcorrentes(encontrados);
+}
+
 function extrairConcorrentesDeTexto(textoBruto) {
   if (!textoBruto || !textoBruto.trim()) return [];
 
-  // Normalize ML mobile copy patterns like "R$\n289\n,90" into "R$ 289,90"
+  // If user pasted raw HTML/MHTML source directly into the box
+  if (/<html|poly-card|ui-search-layout__item|MIME-Version:/i.test(textoBruto)) {
+    const doHtml = extrairConcorrentesDeHTML(textoBruto);
+    if (doHtml.length > 0) return doHtml;
+  }
+
+  // Normalize ML mobile/desktop copy patterns like "R$\n289\n,90" into "R$ 289,90"
   const texto = textoBruto
     .replace(/R\$\s*\n+\s*(\d[\d.]*)\s*(?:\n+\s*,(\d{2}))?/gi, (_, inteiro, cent) => {
       return cent ? `R$ ${inteiro},${cent}` : `R$ ${inteiro}`;
@@ -623,6 +816,8 @@ function extrairConcorrentesDeTexto(textoBruto) {
   const regexPrecoRS = /(?<!\d+x\s*(?:de\s*)?)R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
   const regexParcela = /\b\d+\s*x\s*(?:de\s*)?R\$/i;
   const regexUrl = /(https?:\/\/[^\s]+)/i;
+  const regexFiltroFaixa = /^(at[eé]|mais\s+de|acima\s+de|a\s+partir\s+de|de)\s+R\$|R\$\s*[\d.,]+\s+(a|at[eé])\s+R\$|frete\s+gr[aá]tis\s+a\s+partir\s+de\s+R\$/i;
+  const regexRuidoNav = /^(ordenar\s+por|mais\s+relevantes|menor\s+pre[cç]o|maior\s+pre[cç]o|filtros?|categorias?|lojas?\s+oficiais?|condi[cç][aã]o|novo|usado|recondicionado|avalia[cç][aã]o|resultados?|buscar\s+produtos|patrocinado|mais\s+vendido|recomendado|oferta\s+do\s+dia|cupom|aplicar|limpar\s+filtros?|ir\s+para|pular\s+para|cep|informe\s+seu\s+cep|entre|crie\s+a\s+sua\s+conta|compras|favoritos|\d[\d.]*\s+resultados?|\d[\d.,]*\s*\(\d+\)|\d\.\d\s*\(\d+\)|\(\d+\)|por\s+[A-Z0-9\s]+)$/i;
 
   function registrarItem(trecho, precoNum, urlItem) {
     if (precoNum <= 0) return;
@@ -631,10 +826,22 @@ function extrairConcorrentesDeTexto(textoBruto) {
       .replace(/R\$\s*\d[\d.,]*/gi, '')
       .replace(/\b\d+\s*x\s*(?:de\s*)?[\d.,]+\s*(?:sem juros)?/gi, '')
       .replace(/\b\d+%\s*OFF\b/gi, '')
-      .replace(/\b(frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis|full|sem\s+juros)\b/gi, '')
-      .replace(/[|•·–—-]+/g, ' ')
+      .replace(/\b(frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis(\s+\w+)?|enviado\s+pelo\s*full|full|sem\s+juros|patrocinado|mais\s+vendido|oferta\s+do\s+dia)\b/gi, '')
+      .replace(/[|•·–—]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+
+    // If a crossed-out original price was just added and the very next line has the discounted price with no new title
+    if (tituloLimpo.length < 3 && encontrados.length > 0 && bufferLinhas.length === 0) {
+      const ultimo = encontrados[encontrados.length - 1];
+      if (precoNum < ultimo.price || /%\s*OFF/i.test(trecho)) {
+        ultimo.price = precoNum;
+        if (/\bfull\b/i.test(trecho)) ultimo.full = true;
+        if (/frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis/i.test(trecho)) ultimo.freteGratis = true;
+        if (/sem\s+juros|premium/i.test(trecho)) ultimo.premium = true;
+        return;
+      }
+    }
 
     if (tituloLimpo.length < 3) {
       const busca = document.getElementById('buscaProduto').value.trim();
@@ -653,6 +860,12 @@ function extrairConcorrentesDeTexto(textoBruto) {
   }
 
   for (const linha of linhas) {
+    // Skip ML sidebar price-range filters like "Até R$ 150", "R$ 150 a R$ 350"
+    if (regexFiltroFaixa.test(linha)) {
+      bufferLinhas = [];
+      continue;
+    }
+
     const urlMatch = linha.match(regexUrl);
     if (urlMatch) {
       urlPendente = urlMatch[1];
@@ -668,7 +881,6 @@ function extrairConcorrentesDeTexto(textoBruto) {
 
     const matches = [...linha.matchAll(regexPrecoRS)];
     if (matches.length > 0) {
-      // If a line has multiple prices (e.g. old crossed price + discounted price), pick the last valid one
       const ultimoPreco = parsePrecoTexto(matches[matches.length - 1][1]);
       const contexto = bufferLinhas.concat([linha]).join(' ');
       registrarItem(contexto, ultimoPreco, urlPendente);
@@ -681,7 +893,7 @@ function extrairConcorrentesDeTexto(textoBruto) {
       bufferLinhas = [];
       urlPendente = '';
     } else {
-      // Attach trailing tags/URL to the immediately previous found item if relevant
+      // Attach trailing tags/URL/badges to the immediately previous found item
       if (encontrados.length > 0 && bufferLinhas.length === 0) {
         const ultimo = encontrados[encontrados.length - 1];
         if (urlMatch && !ultimo.permalink) {
@@ -689,33 +901,33 @@ function extrairConcorrentesDeTexto(textoBruto) {
           urlPendente = '';
           continue;
         }
-        if (/^(frete\s+gr[aá]tis|full|chega\s+gr[aá]tis.*|envio\s+full.*)$/i.test(linha)) {
+        if (/^(frete\s+gr[aá]tis.*|full|chega\s+gr[aá]tis.*|envio\s+full.*|enviado\s+pelo\s*full.*|\d+%\s*OFF|sem\s+juros.*|em\s+at[eé]\s+\d+x.*)$/i.test(linha)) {
           if (/full/i.test(linha)) ultimo.full = true;
           if (/gr[aá]tis/i.test(linha)) ultimo.freteGratis = true;
+          if (/sem\s+juros/i.test(linha)) ultimo.premium = true;
           continue;
         }
       }
+      if (regexRuidoNav.test(linha) || linha.length < 3) {
+        continue;
+      }
       bufferLinhas.push(linha);
-      if (bufferLinhas.length > 4) bufferLinhas.shift();
+      if (bufferLinhas.length > 3) bufferLinhas.shift();
     }
   }
 
-  return encontrados;
+  return deduplicarConcorrentes(encontrados);
 }
 
-function importarTextoColado() {
-  const textarea = document.getElementById('concTextoColado');
-  const itens = extrairConcorrentesDeTexto(textarea.value);
-
-  if (itens.length === 0) {
-    mostrarToast('Nenhum preço encontrado no texto (ex.: R$ 149,90)');
-    textarea.focus();
+function adicionarListaImportada(itens, origemLabel) {
+  if (!itens || itens.length === 0) {
+    mostrarToast(`Nenhum anúncio encontrado ${origemLabel}.`);
     return;
   }
 
-  state.resultadosSalvos = itens.concat(state.resultadosSalvos);
-  textarea.value = '';
+  state.resultadosSalvos = deduplicarConcorrentes(itens.concat(state.resultadosSalvos));
   state.listaRecolhida = false;
+  state.filtroConcorrente = 'todos';
   document.getElementById('listaConcorrentes').classList.remove('is-collapsed');
   document.getElementById('btnRecolherLista').textContent = 'Recolher';
 
@@ -729,7 +941,36 @@ function importarTextoColado() {
   renderizarConcorrentes();
   calcularLucro();
   salvarEstado();
-  mostrarToast(`${itens.length} anúncio(s) adicionado(s) ao comparador`);
+  mostrarToast(`${itens.length} anúncio(s) importado(s) ${origemLabel}!`);
+}
+
+function importarTextoColado() {
+  const textarea = document.getElementById('concTextoColado');
+  const itens = extrairConcorrentesDeTexto(textarea.value);
+  if (itens.length === 0) {
+    mostrarToast('Nenhum anúncio com preço encontrado no texto');
+    textarea.focus();
+    return;
+  }
+  textarea.value = '';
+  adicionarListaImportada(itens, 'do texto');
+}
+
+function importarArquivoML(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const conteudo = String(reader.result || '');
+    let itens = extrairConcorrentesDeHTML(conteudo);
+    if (itens.length === 0) {
+      itens = extrairConcorrentesDeTexto(conteudo);
+    }
+    adicionarListaImportada(itens, 'da página salva');
+  };
+  reader.onerror = () => {
+    mostrarToast('Não foi possível ler o arquivo selecionado');
+  };
+  reader.readAsText(file, 'utf-8');
 }
 
 async function colarDaAreaTransferencia() {
@@ -744,14 +985,14 @@ async function colarDaAreaTransferencia() {
       return;
     }
     document.getElementById('concTextoColado').value = texto;
-    mostrarToast('Texto colado! Clique em "Extrair e adicionar"');
+    mostrarToast('Texto colado! Clique em "Extrair anúncios"');
   } catch (e) {
     mostrarToast('Permissão negada — cole manualmente na caixa acima');
   }
 }
 
-function getEstatisticasConcorrentes() {
-  const precos = state.resultadosSalvos
+function getEstatisticasConcorrentes(lista = state.resultadosSalvos) {
+  const precos = lista
     .map(i => Number(i.price))
     .filter(p => Number.isFinite(p) && p > 0);
   if (precos.length === 0) return null;
@@ -805,6 +1046,7 @@ function removerConcorrente(id) {
 
 function limparListaConcorrentes() {
   state.resultadosSalvos = [];
+  state.filtroConcorrente = 'todos';
   renderizarConcorrentes();
   salvarEstado();
   mostrarToast('Lista de concorrentes limpa');
@@ -831,19 +1073,59 @@ async function copiarTitulo(titulo, btnEl) {
   }
 }
 
+function filtrarListaConcorrentes(lista, filtro) {
+  if (filtro === 'full') return lista.filter(i => i.full);
+  if (filtro === 'freteGratis') return lista.filter(i => i.freteGratis);
+  if (filtro === 'premium') return lista.filter(i => i.premium);
+  if (filtro === 'classico') return lista.filter(i => !i.premium);
+  if (filtro === 'lucrativos') {
+    return lista.filter(i => simularLucroParaPreco(Number(i.price) || 0).lucro > 0);
+  }
+  return lista;
+}
+
+function atualizarChipsFiltro() {
+  const bar = document.getElementById('filtrosConcorrentes');
+  if (!bar) return;
+
+  if (state.resultadosSalvos.length < 2) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const labels = {
+    todos: 'Todos',
+    full: '⚡ Full',
+    freteGratis: 'Frete grátis',
+    premium: 'Premium',
+    classico: 'Clássico',
+    lucrativos: 'Lucrativos'
+  };
+
+  bar.querySelectorAll('[data-filtro-comp]').forEach(btn => {
+    const key = btn.dataset.filtroComp;
+    const count = filtrarListaConcorrentes(state.resultadosSalvos, key).length;
+    btn.textContent = `${labels[key]} (${count})`;
+    btn.classList.toggle('is-active', state.filtroConcorrente === key);
+  });
+}
+
 function renderizarConcorrentes() {
   const listaEl = document.getElementById('listaConcorrentes');
   const controlesEl = document.getElementById('controlesLista');
   const resumoListaEl = document.getElementById('resumoLista');
   const resumoMercadoBox = document.getElementById('resumoMercadoBox');
+  const filtrosBar = document.getElementById('filtrosConcorrentes');
 
   listaEl.innerHTML = '';
 
-  const stats = getEstatisticasConcorrentes();
+  const stats = getEstatisticasConcorrentes(state.resultadosSalvos);
   if (!stats || state.resultadosSalvos.length === 0) {
     resumoMercadoBox.classList.add('hidden');
+    if (filtrosBar) filtrosBar.classList.add('hidden');
     controlesEl.style.display = 'none';
-    listaEl.innerHTML = '<div class="status-box">Nenhum concorrente cadastrado ainda. Pesquise o produto no Mercado Livre acima e adicione os anúncios aqui para comparar preços e simular seu lucro.</div>';
+    listaEl.innerHTML = '<div class="status-box">Nenhum anúncio importado ainda. Abra a busca do Mercado Livre acima, salve a página (.html/.mhtml) ou copie o texto da pesquisa para comparar todos os concorrentes de uma vez.</div>';
     return;
   }
 
@@ -852,10 +1134,20 @@ function renderizarConcorrentes() {
   document.getElementById('kpiMedioPreco').textContent = formatarBRL(stats.medio);
   document.getElementById('kpiMaiorPreco').textContent = formatarBRL(stats.maior);
 
-  controlesEl.style.display = 'flex';
-  resumoListaEl.textContent = `${state.resultadosSalvos.length} anúncio(s) comparado(s)`;
+  atualizarChipsFiltro();
 
-  const ordenados = [...state.resultadosSalvos];
+  const filtrados = filtrarListaConcorrentes(state.resultadosSalvos, state.filtroConcorrente);
+  controlesEl.style.display = 'flex';
+  resumoListaEl.textContent = state.filtroConcorrente === 'todos'
+    ? `${state.resultadosSalvos.length} anúncio(s) comparado(s)`
+    : `Exibindo ${filtrados.length} de ${state.resultadosSalvos.length} anúncio(s)`;
+
+  if (filtrados.length === 0) {
+    listaEl.innerHTML = '<div class="status-box">Nenhum anúncio corresponde a esse filtro. Selecione "Todos" para ver a lista completa.</div>';
+    return;
+  }
+
+  const ordenados = [...filtrados];
   if (state.ordemConcorrentes === 'preco') {
     ordenados.sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
   }
@@ -898,6 +1190,12 @@ function renderizarConcorrentes() {
       b.textContent = 'Menor preço';
       badges.appendChild(b);
     }
+
+    const bTipo = document.createElement('span');
+    bTipo.className = 'comp-badge ' + (item.premium ? 'is-premium' : 'is-classic');
+    bTipo.textContent = item.premium ? 'Premium (sem juros)' : 'Clássico';
+    badges.appendChild(bTipo);
+
     if (item.full) {
       const b = document.createElement('span');
       b.className = 'comp-badge is-full';
@@ -910,15 +1208,7 @@ function renderizarConcorrentes() {
       b.textContent = 'Frete grátis';
       badges.appendChild(b);
     }
-    if (item.premium) {
-      const b = document.createElement('span');
-      b.className = 'comp-badge';
-      b.textContent = 'Sem juros';
-      badges.appendChild(b);
-    }
-    if (badges.childElementCount > 0) {
-      info.appendChild(badges);
-    }
+    info.appendChild(badges);
 
     const precoEl = document.createElement('div');
     precoEl.className = 'competitor-price tabular';
@@ -1068,6 +1358,7 @@ function limparDadosSalvos() {
   state.faixaPeso = '';
   state.frete = '';
   state.resultadosSalvos = [];
+  state.filtroConcorrente = 'todos';
   state.listaRecolhida = false;
   state.formTags = { full: false, freteGratis: false, premium: false };
 
@@ -1080,6 +1371,8 @@ function limparDadosSalvos() {
   document.getElementById('concPreco').value = '';
   document.getElementById('concUrl').value = '';
   document.getElementById('concTextoColado').value = '';
+  const inputArq = document.getElementById('inputArquivoML');
+  if (inputArq) inputArq.value = '';
   document.getElementById('listaConcorrentes').classList.remove('is-collapsed');
 
   atualizarFormTagsUI();
@@ -1164,6 +1457,43 @@ function inicializar() {
   // Competitor modes
   document.querySelectorAll('[data-modo-concorrente]').forEach(btn => {
     btn.addEventListener('click', () => alternarModoConcorrente(btn.dataset.modoConcorrente));
+  });
+
+  // File upload (.html / .mhtml) + drag & drop
+  const inputArq = document.getElementById('inputArquivoML');
+  const dropzone = document.getElementById('dropzoneArquivoML');
+  if (inputArq) {
+    inputArq.addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0];
+      if (file) importarArquivoML(file);
+      e.target.value = '';
+    });
+  }
+  if (dropzone) {
+    ['dragenter', 'dragover'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dropzone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) importarArquivoML(file);
+    });
+  }
+
+  // Filter chips
+  document.querySelectorAll('[data-filtro-comp]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.filtroConcorrente = btn.dataset.filtroComp;
+      renderizarConcorrentes();
+    });
   });
 
   // Tag toggles
