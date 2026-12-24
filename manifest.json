@@ -1,0 +1,17 @@
+{
+  "name": "Calculadora Mercado Livre",
+  "short_name": "Calc ML",
+  "description": "Calculadora profissional de lucro líquido, margem, frete e concorrentes para vendedores do Mercado Livre.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f2f4f8",
+  "theme_color": "#ffe600",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
