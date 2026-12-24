@@ -21,19 +21,21 @@ const CATEGORIAS = [
   { id: 'jogos', nome: 'Games e Consoles', classico: 0.12, premium: 0.17 }
 ];
 
-const LIMITE_POR_PAGINA = 10;
-
 const state = {
   categoria: 'eletronicos',
   tipoAnuncio: 'classico',
   modalidadeEnvio: 'full',
   faixaPeso: '0.5',
   frete: 'gratis',
+  modoConcorrente: 'manual',
+  ordemConcorrentes: 'preco', // 'preco' | 'recente'
   resultadosSalvos: [],
-  termoAtual: '',
-  offsetAtual: 0,
-  totalResultados: 0,
-  listaRecolhida: false
+  listaRecolhida: false,
+  formTags: {
+    full: false,
+    freteGratis: false,
+    premium: false
+  }
 };
 
 let toastTimer = null;
@@ -55,6 +57,23 @@ function parseNumero(id) {
   return Number.isFinite(num) && num > 0 ? num : 0;
 }
 
+function parsePrecoTexto(str) {
+  if (!str) return 0;
+  const limpo = String(str).trim().replace(/[^\d.,]/g, '');
+  if (!limpo) return 0;
+  if (limpo.includes(',') && limpo.includes('.')) {
+    return parseFloat(limpo.replace(/\./g, '').replace(',', '.')) || 0;
+  }
+  if (limpo.includes(',')) {
+    return parseFloat(limpo.replace(',', '.')) || 0;
+  }
+  // If dot is followed by 3 digits (e.g., 1.299), treat as thousands separator
+  if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) {
+    return parseFloat(limpo.replace(/\./g, '')) || 0;
+  }
+  return parseFloat(limpo) || 0;
+}
+
 function getCategoriaAtual() {
   return CATEGORIAS.find(c => c.id === state.categoria) || CATEGORIAS[0];
 }
@@ -67,7 +86,7 @@ function mostrarToast(mensagem) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastEl.classList.remove('is-visible');
-  }, 2200);
+  }, 2400);
 }
 
 function indicarSalvo() {
@@ -99,6 +118,20 @@ function calcularCustoEnvio(precoVenda, modalidade, peso, freteOpcao) {
   if (peso <= 2) return 25.90;
   if (peso <= 5) return 34.90;
   return 48.90;
+}
+
+function simularLucroParaPreco(precoAlvo) {
+  const categoria = getCategoriaAtual();
+  const peso = parseFloat(state.faixaPeso) || 0.5;
+  const aliquota = state.tipoAnuncio === 'premium' ? categoria.premium : categoria.classico;
+  const custoAquisicao = parseNumero('custoAquisicao');
+  const custoFixo = parseNumero('custoFixo');
+  const totalCustos = custoAquisicao + custoFixo;
+  const tarifa = precoAlvo * aliquota;
+  const frete = calcularCustoEnvio(precoAlvo, state.modalidadeEnvio, peso, state.frete);
+  const lucro = precoAlvo - tarifa - frete - totalCustos;
+  const margem = precoAlvo > 0 ? (lucro / precoAlvo) * 100 : 0;
+  return { lucro, margem, tarifa, frete, totalCustos };
 }
 
 function calcularPontoEquilibrio(totalCustos, aliquota, modalidade, peso, freteOpcao) {
@@ -290,7 +323,12 @@ function calcularLucro() {
       compText.textContent = `Seu preço está igual ao do concorrente (${formatarBRL(precoConcorrente)}).`;
     }
   } else {
-    compText.textContent = 'Pesquise um produto ou informe o preço de um concorrente para comparar.';
+    compText.textContent = 'Adicione anúncios concorrentes ou informe um preço de referência para comparar.';
+  }
+
+  // Re-render live profit simulations inside competitor cards whenever inputs change
+  if (state.resultadosSalvos.length > 0) {
+    renderizarConcorrentes();
   }
 }
 
@@ -381,7 +419,6 @@ function abrirSheetCategoria() {
   backdrop.setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
 
-  // Focus search on desktop without forcing keyboard open immediately on small phones
   if (window.innerWidth > 640) {
     setTimeout(() => searchInput.focus(), 120);
   }
@@ -394,25 +431,308 @@ function fecharSheetCategoria() {
   document.body.style.overflow = '';
 }
 
-/* Competitor Search */
-function renderizarLinkBuscaDireta(termo) {
-  const linkEl = document.getElementById('linkBuscaDireta');
-  linkEl.innerHTML = '';
-  if (!termo) return;
-
-  const a = document.createElement('a');
-  a.className = 'external-link-btn';
-  a.href = 'https://lista.mercadolivre.com.br/' + encodeURIComponent(termo);
-  a.target = '_blank';
-  a.rel = 'noopener noreferrer';
-  a.innerHTML = `<span>Abrir busca completa de "${escapeHtml(termo)}" no Mercado Livre</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`;
-  linkEl.appendChild(a);
+/* ML Search Shortcuts */
+function montarSlugML(termo) {
+  return termo
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+function renderizarAtalhosML(termo) {
+  const container = document.getElementById('atalhosML');
+  container.innerHTML = '';
+
+  const limpo = termo.trim();
+  if (!limpo) {
+    const hint = document.createElement('span');
+    hint.className = 'ml-shortcut-hint';
+    hint.textContent = 'Digite o nome do produto para gerar atalhos diretos (Menor preço, Full, Frete grátis).';
+    container.appendChild(hint);
+    return;
+  }
+
+  const slug = montarSlugML(limpo) || encodeURIComponent(limpo);
+  const atalhos = [
+    { label: 'Mais relevantes', url: `https://lista.mercadolivre.com.br/${slug}` },
+    { label: 'Menor preço', url: `https://lista.mercadolivre.com.br/${slug}_OrderId_PRICE_NoIndex_True` },
+    { label: 'Envio Full', url: `https://lista.mercadolivre.com.br/${slug}_Envio_Full_NoIndex_True` },
+    { label: 'Frete grátis', url: `https://lista.mercadolivre.com.br/${slug}_CostoEnvio_Gratis_NoIndex_True` }
+  ];
+
+  atalhos.forEach(item => {
+    const a = document.createElement('a');
+    a.className = 'ml-shortcut-link';
+    a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = `${item.label} ↗`;
+    container.appendChild(a);
+  });
+}
+
+function abrirBuscaML() {
+  const termo = document.getElementById('buscaProduto').value.trim();
+  if (!termo) {
+    mostrarToast('Digite o nome de um produto para abrir no Mercado Livre');
+    document.getElementById('buscaProduto').focus();
+    return;
+  }
+  const slug = montarSlugML(termo) || encodeURIComponent(termo);
+  window.open(`https://lista.mercadolivre.com.br/${slug}`, '_blank', 'noopener,noreferrer');
+}
+
+/* Competitor Comparator & Smart Paste */
+function alternarModoConcorrente(modo) {
+  state.modoConcorrente = modo;
+  document.querySelectorAll('[data-modo-concorrente]').forEach(btn => {
+    const active = btn.dataset.modoConcorrente === modo;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('painelModoManual').classList.toggle('hidden', modo !== 'manual');
+  document.getElementById('painelModoColar').classList.toggle('hidden', modo !== 'colar');
+}
+
+function atualizarFormTagsUI() {
+  const mapa = [
+    ['tagConcFull', 'full'],
+    ['tagConcFreteGratis', 'freteGratis'],
+    ['tagConcPremium', 'premium']
+  ];
+  mapa.forEach(([id, key]) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.toggle('is-active', state.formTags[key]);
+    btn.setAttribute('aria-pressed', String(state.formTags[key]));
+  });
+}
+
+function normalizarUrlSegura(url) {
+  if (!url) return '';
+  const trimmed = String(url).trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
+function adicionarConcorrenteManual() {
+  const tituloEl = document.getElementById('concTitulo');
+  const precoEl = document.getElementById('concPreco');
+  const urlEl = document.getElementById('concUrl');
+
+  const preco = parseNumero('concPreco');
+  if (preco <= 0) {
+    mostrarToast('Informe o preço do concorrente para adicionar');
+    precoEl.focus();
+    return;
+  }
+
+  const buscaPadrao = document.getElementById('buscaProduto').value.trim();
+  const titulo = tituloEl.value.trim() || (buscaPadrao ? `${buscaPadrao} (Concorrente ${state.resultadosSalvos.length + 1})` : `Concorrente ${state.resultadosSalvos.length + 1}`);
+  const permalink = normalizarUrlSegura(urlEl.value);
+
+  state.resultadosSalvos.unshift({
+    id: Date.now() + Math.random(),
+    title: titulo,
+    price: preco,
+    permalink,
+    full: state.formTags.full,
+    freteGratis: state.formTags.freteGratis,
+    premium: state.formTags.premium
+  });
+
+  tituloEl.value = '';
+  precoEl.value = '';
+  urlEl.value = '';
+  state.formTags = { full: false, freteGratis: false, premium: false };
+  atualizarFormTagsUI();
+
+  state.listaRecolhida = false;
+  document.getElementById('listaConcorrentes').classList.remove('is-collapsed');
+  document.getElementById('btnRecolherLista').textContent = 'Recolher';
+
+  if (parseNumero('precoConcorrente') <= 0) {
+    document.getElementById('precoConcorrente').value = preco.toFixed(2);
+  }
+
+  renderizarConcorrentes();
+  calcularLucro();
+  salvarEstado();
+  mostrarToast(`Concorrente adicionado (${formatarBRL(preco)})`);
+}
+
+function extrairConcorrentesDeTexto(textoBruto) {
+  if (!textoBruto || !textoBruto.trim()) return [];
+
+  // Normalize ML mobile copy patterns like "R$\n289\n,90" into "R$ 289,90"
+  const texto = textoBruto
+    .replace(/R\$\s*\n+\s*(\d[\d.]*)\s*(?:\n+\s*,(\d{2}))?/gi, (_, inteiro, cent) => {
+      return cent ? `R$ ${inteiro},${cent}` : `R$ ${inteiro}`;
+    })
+    .replace(/\r/g, '');
+
+  const linhas = texto.split('\n').map(l => l.trim()).filter(Boolean);
+  const encontrados = [];
+  let bufferLinhas = [];
+  let urlPendente = '';
+
+  const regexPrecoRS = /(?<!\d+x\s*(?:de\s*)?)R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+  const regexParcela = /\b\d+\s*x\s*(?:de\s*)?R\$/i;
+  const regexUrl = /(https?:\/\/[^\s]+)/i;
+
+  function registrarItem(trecho, precoNum, urlItem) {
+    if (precoNum <= 0) return;
+    let tituloLimpo = trecho
+      .replace(/https?:\/\/[^\s]+/gi, '')
+      .replace(/R\$\s*\d[\d.,]*/gi, '')
+      .replace(/\b\d+\s*x\s*(?:de\s*)?[\d.,]+\s*(?:sem juros)?/gi, '')
+      .replace(/\b\d+%\s*OFF\b/gi, '')
+      .replace(/\b(frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis|full|sem\s+juros)\b/gi, '')
+      .replace(/[|•·–—-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (tituloLimpo.length < 3) {
+      const busca = document.getElementById('buscaProduto').value.trim();
+      tituloLimpo = busca ? `${busca} (Concorrente)` : 'Anúncio Mercado Livre';
+    }
+
+    encontrados.push({
+      id: Date.now() + Math.random(),
+      title: tituloLimpo.slice(0, 140),
+      price: precoNum,
+      permalink: normalizarUrlSegura(urlItem),
+      full: /\bfull\b/i.test(trecho),
+      freteGratis: /frete\s+gr[aá]tis|envio\s+gr[aá]tis|chega\s+gr[aá]tis/i.test(trecho),
+      premium: /sem\s+juros|premium/i.test(trecho)
+    });
+  }
+
+  for (const linha of linhas) {
+    const urlMatch = linha.match(regexUrl);
+    if (urlMatch) {
+      urlPendente = urlMatch[1];
+    }
+
+    // Ignore installment-only lines like "em 10x R$ 28,99 sem juros"
+    if (regexParcela.test(linha) && !/^[^x]*R\$/i.test(linha.split(/\d+\s*x/i)[0])) {
+      if (/sem\s+juros/i.test(linha) && encontrados.length > 0) {
+        encontrados[encontrados.length - 1].premium = true;
+      }
+      continue;
+    }
+
+    const matches = [...linha.matchAll(regexPrecoRS)];
+    if (matches.length > 0) {
+      // If a line has multiple prices (e.g. old crossed price + discounted price), pick the last valid one
+      const ultimoPreco = parsePrecoTexto(matches[matches.length - 1][1]);
+      const contexto = bufferLinhas.concat([linha]).join(' ');
+      registrarItem(contexto, ultimoPreco, urlPendente);
+      bufferLinhas = [];
+      urlPendente = '';
+    } else if (/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(linha) || /^\d+,\d{2}$/.test(linha)) {
+      const precoAvulso = parsePrecoTexto(linha);
+      const contexto = bufferLinhas.join(' ');
+      registrarItem(contexto, precoAvulso, urlPendente);
+      bufferLinhas = [];
+      urlPendente = '';
+    } else {
+      // Attach trailing tags/URL to the immediately previous found item if relevant
+      if (encontrados.length > 0 && bufferLinhas.length === 0) {
+        const ultimo = encontrados[encontrados.length - 1];
+        if (urlMatch && !ultimo.permalink) {
+          ultimo.permalink = normalizarUrlSegura(urlMatch[1]);
+          urlPendente = '';
+          continue;
+        }
+        if (/^(frete\s+gr[aá]tis|full|chega\s+gr[aá]tis.*|envio\s+full.*)$/i.test(linha)) {
+          if (/full/i.test(linha)) ultimo.full = true;
+          if (/gr[aá]tis/i.test(linha)) ultimo.freteGratis = true;
+          continue;
+        }
+      }
+      bufferLinhas.push(linha);
+      if (bufferLinhas.length > 4) bufferLinhas.shift();
+    }
+  }
+
+  return encontrados;
+}
+
+function importarTextoColado() {
+  const textarea = document.getElementById('concTextoColado');
+  const itens = extrairConcorrentesDeTexto(textarea.value);
+
+  if (itens.length === 0) {
+    mostrarToast('Nenhum preço encontrado no texto (ex.: R$ 149,90)');
+    textarea.focus();
+    return;
+  }
+
+  state.resultadosSalvos = itens.concat(state.resultadosSalvos);
+  textarea.value = '';
+  state.listaRecolhida = false;
+  document.getElementById('listaConcorrentes').classList.remove('is-collapsed');
+  document.getElementById('btnRecolherLista').textContent = 'Recolher';
+
+  if (parseNumero('precoConcorrente') <= 0) {
+    const menor = Math.min(...state.resultadosSalvos.map(i => Number(i.price) || Infinity));
+    if (Number.isFinite(menor)) {
+      document.getElementById('precoConcorrente').value = menor.toFixed(2);
+    }
+  }
+
+  renderizarConcorrentes();
+  calcularLucro();
+  salvarEstado();
+  mostrarToast(`${itens.length} anúncio(s) adicionado(s) ao comparador`);
+}
+
+async function colarDaAreaTransferencia() {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      mostrarToast('Cole manualmente na caixa de texto acima');
+      return;
+    }
+    const texto = await navigator.clipboard.readText();
+    if (!texto) {
+      mostrarToast('Área de transferência vazia');
+      return;
+    }
+    document.getElementById('concTextoColado').value = texto;
+    mostrarToast('Texto colado! Clique em "Extrair e adicionar"');
+  } catch (e) {
+    mostrarToast('Permissão negada — cole manualmente na caixa acima');
+  }
+}
+
+function getEstatisticasConcorrentes() {
+  const precos = state.resultadosSalvos
+    .map(i => Number(i.price))
+    .filter(p => Number.isFinite(p) && p > 0);
+  if (precos.length === 0) return null;
+  const menor = Math.min(...precos);
+  const maior = Math.max(...precos);
+  const medio = precos.reduce((acc, p) => acc + p, 0) / precos.length;
+  return { menor, medio, maior };
+}
+
+function aplicarPrecoParaCompetir(novoPrecoVenda, precoRefConcorrente, mensagem) {
+  const precoFinal = Math.max(0.01, Number(novoPrecoVenda) || 0);
+  document.getElementById('precoVenda').value = precoFinal.toFixed(2);
+  if (precoRefConcorrente > 0) {
+    document.getElementById('precoConcorrente').value = Number(precoRefConcorrente).toFixed(2);
+  }
+  calcularLucro();
+  salvarEstado();
+  const sim = simularLucroParaPreco(precoFinal);
+  const resumoLucro = sim.lucro >= 0
+    ? `Lucro: ${formatarBRL(sim.lucro)} (${formatarPct(sim.margem)})`
+    : `Prejuízo: ${formatarBRL(sim.lucro)}`;
+  mostrarToast(`${mensagem} · ${resumoLucro}`);
 }
 
 function alternarRecolherLista() {
@@ -421,11 +741,32 @@ function alternarRecolherLista() {
   const btn = document.getElementById('btnRecolherLista');
   if (state.listaRecolhida) {
     listaEl.classList.add('is-collapsed');
-    btn.textContent = 'Expandir lista';
+    btn.textContent = 'Expandir';
   } else {
     listaEl.classList.remove('is-collapsed');
-    btn.textContent = 'Recolher lista';
+    btn.textContent = 'Recolher';
   }
+}
+
+function alternarOrdemConcorrentes() {
+  state.ordemConcorrentes = state.ordemConcorrentes === 'preco' ? 'recente' : 'preco';
+  document.getElementById('btnOrdenarLista').textContent =
+    state.ordemConcorrentes === 'preco' ? 'Ordem: Menor preço' : 'Ordem: Recentes';
+  renderizarConcorrentes();
+}
+
+function removerConcorrente(id) {
+  state.resultadosSalvos = state.resultadosSalvos.filter(item => item.id !== id);
+  renderizarConcorrentes();
+  salvarEstado();
+  mostrarToast('Concorrente removido');
+}
+
+function limparListaConcorrentes() {
+  state.resultadosSalvos = [];
+  renderizarConcorrentes();
+  salvarEstado();
+  mostrarToast('Lista de concorrentes limpa');
 }
 
 async function copiarTitulo(titulo, btnEl) {
@@ -442,132 +783,150 @@ async function copiarTitulo(titulo, btnEl) {
     }
     const original = btnEl.textContent;
     btnEl.textContent = 'Copiado!';
-    mostrarToast('Título copiado para a área de transferência');
-    setTimeout(() => { btnEl.textContent = original; }, 1600);
+    mostrarToast('Título copiado');
+    setTimeout(() => { btnEl.textContent = original; }, 1500);
   } catch (e) {
     mostrarToast('Não foi possível copiar automaticamente');
   }
 }
 
-async function pesquisarConcorrentes(offset = 0, anexar = false) {
-  const termo = document.getElementById('buscaProduto').value.trim();
+function renderizarConcorrentes() {
   const listaEl = document.getElementById('listaConcorrentes');
   const controlesEl = document.getElementById('controlesLista');
-  const paginacaoEl = document.getElementById('paginacaoConcorrentes');
+  const resumoListaEl = document.getElementById('resumoLista');
+  const resumoMercadoBox = document.getElementById('resumoMercadoBox');
 
-  if (!termo) {
-    listaEl.innerHTML = '<div class="status-box">Digite o nome de um produto para pesquisar anúncios concorrentes.</div>';
-    controlesEl.style.display = 'none';
-    paginacaoEl.style.display = 'none';
-    return;
-  }
-
-  state.termoAtual = termo;
-  state.offsetAtual = offset;
-  state.listaRecolhida = false;
-  listaEl.classList.remove('is-collapsed');
-  document.getElementById('btnRecolherLista').textContent = 'Recolher lista';
-
-  renderizarLinkBuscaDireta(termo);
-
-  if (!anexar) {
-    listaEl.innerHTML = '<div class="status-box">Consultando os anúncios no Mercado Livre...</div>';
-  }
-
-  try {
-    const apiUrl = `https://api.mercadolibre.com/sites/MLB/search?q=${encodeURIComponent(termo)}&limit=${LIMITE_POR_PAGINA}&offset=${offset}`;
-    const resp = await fetch(apiUrl);
-    if (!resp.ok) throw new Error('Falha na consulta');
-    const dados = await resp.json();
-    state.totalResultados = (dados.paging && dados.paging.total) ? dados.paging.total : 0;
-
-    const novosItens = (dados.results || []).map(item => ({
-      title: item.title,
-      price: item.price,
-      permalink: item.permalink
-    }));
-
-    state.resultadosSalvos = anexar ? state.resultadosSalvos.concat(novosItens) : novosItens;
-    renderizarConcorrentes(state.resultadosSalvos);
-    atualizarPaginacao();
-    salvarEstado();
-  } catch (err) {
-    listaEl.innerHTML = '<div class="status-box">A API pública do Mercado Livre bloqueou a consulta direta neste navegador. Use o botão azul acima para abrir a busca oficial e informe o preço de referência abaixo.</div>';
-    controlesEl.style.display = 'none';
-    paginacaoEl.style.display = 'none';
-    salvarEstado();
-  }
-}
-
-function navegarPagina(direcao) {
-  const novoOffset = Math.max(0, state.offsetAtual + (direcao * LIMITE_POR_PAGINA));
-  pesquisarConcorrentes(novoOffset, false);
-}
-
-function carregarMaisResultados() {
-  const proximoOffset = state.offsetAtual + LIMITE_POR_PAGINA;
-  pesquisarConcorrentes(proximoOffset, true);
-}
-
-function atualizarPaginacao() {
-  const paginacaoEl = document.getElementById('paginacaoConcorrentes');
-  const controlesEl = document.getElementById('controlesLista');
-  const resumoEl = document.getElementById('resumoLista');
-  const infoPaginaEl = document.getElementById('infoPagina');
-  const btnAnterior = document.getElementById('btnPaginaAnterior');
-  const btnProxima = document.getElementById('btnProximaPagina');
-  const btnCarregarMais = document.getElementById('btnCarregarMais');
-
-  if (!state.resultadosSalvos || state.resultadosSalvos.length === 0) {
-    controlesEl.style.display = 'none';
-    paginacaoEl.style.display = 'none';
-    return;
-  }
-
-  const paginaAtual = Math.floor(state.offsetAtual / LIMITE_POR_PAGINA) + 1;
-  const temProxima = (state.offsetAtual + LIMITE_POR_PAGINA) < state.totalResultados;
-
-  controlesEl.style.display = 'flex';
-  resumoEl.textContent = `Exibindo ${state.resultadosSalvos.length} resultado(s)${state.totalResultados ? ' de ' + state.totalResultados.toLocaleString('pt-BR') : ''}`;
-  paginacaoEl.style.display = 'flex';
-  infoPaginaEl.textContent = `Página ${paginaAtual}`;
-  btnAnterior.disabled = state.offsetAtual <= 0;
-  btnProxima.disabled = !temProxima;
-  btnCarregarMais.disabled = !temProxima;
-}
-
-function renderizarConcorrentes(lista) {
-  const listaEl = document.getElementById('listaConcorrentes');
   listaEl.innerHTML = '';
 
-  if (!lista || lista.length === 0) {
-    listaEl.innerHTML = '<div class="status-box">Nenhum anúncio encontrado para esta pesquisa.</div>';
+  const stats = getEstatisticasConcorrentes();
+  if (!stats || state.resultadosSalvos.length === 0) {
+    resumoMercadoBox.classList.add('hidden');
+    controlesEl.style.display = 'none';
+    listaEl.innerHTML = '<div class="status-box">Nenhum concorrente cadastrado ainda. Pesquise o produto no Mercado Livre acima e adicione os anúncios aqui para comparar preços e simular seu lucro.</div>';
     return;
   }
 
-  lista.forEach(item => {
+  resumoMercadoBox.classList.remove('hidden');
+  document.getElementById('kpiMenorPreco').textContent = formatarBRL(stats.menor);
+  document.getElementById('kpiMedioPreco').textContent = formatarBRL(stats.medio);
+  document.getElementById('kpiMaiorPreco').textContent = formatarBRL(stats.maior);
+
+  controlesEl.style.display = 'flex';
+  resumoListaEl.textContent = `${state.resultadosSalvos.length} anúncio(s) comparado(s)`;
+
+  const ordenados = [...state.resultadosSalvos];
+  if (state.ordemConcorrentes === 'preco') {
+    ordenados.sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+  }
+
+  const custoTotalInformado = parseNumero('custoAquisicao') + parseNumero('custoFixo');
+
+  ordenados.forEach(item => {
+    const precoItem = Number(item.price) || 0;
+    const isCheapest = state.resultadosSalvos.length > 1 && Math.abs(precoItem - stats.menor) < 0.005;
+
     const card = document.createElement('article');
-    card.className = 'competitor-item';
+    card.className = 'competitor-item' + (isCheapest ? ' is-cheapest' : '');
 
     const top = document.createElement('div');
     top.className = 'competitor-top';
 
-    const link = document.createElement('a');
-    link.className = 'competitor-title';
-    link.href = item.permalink;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.textContent = item.title;
+    const info = document.createElement('div');
+    info.className = 'competitor-info';
 
-    const preco = document.createElement('div');
-    preco.className = 'competitor-price tabular';
-    preco.textContent = formatarBRL(item.price);
+    if (item.permalink) {
+      const link = document.createElement('a');
+      link.className = 'competitor-title';
+      link.href = item.permalink;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = item.title;
+      info.appendChild(link);
+    } else {
+      const spanTitle = document.createElement('span');
+      spanTitle.className = 'competitor-title';
+      spanTitle.textContent = item.title;
+      info.appendChild(spanTitle);
+    }
 
-    top.appendChild(link);
-    top.appendChild(preco);
+    const badges = document.createElement('div');
+    badges.className = 'competitor-badges';
+    if (isCheapest) {
+      const b = document.createElement('span');
+      b.className = 'comp-badge is-lowest';
+      b.textContent = 'Menor preço';
+      badges.appendChild(b);
+    }
+    if (item.full) {
+      const b = document.createElement('span');
+      b.className = 'comp-badge is-full';
+      b.textContent = '⚡ Full';
+      badges.appendChild(b);
+    }
+    if (item.freteGratis) {
+      const b = document.createElement('span');
+      b.className = 'comp-badge is-free';
+      b.textContent = 'Frete grátis';
+      badges.appendChild(b);
+    }
+    if (item.premium) {
+      const b = document.createElement('span');
+      b.className = 'comp-badge';
+      b.textContent = 'Sem juros';
+      badges.appendChild(b);
+    }
+    if (badges.childElementCount > 0) {
+      info.appendChild(badges);
+    }
 
+    const precoEl = document.createElement('div');
+    precoEl.className = 'competitor-price tabular';
+    precoEl.textContent = formatarBRL(precoItem);
+
+    top.appendChild(info);
+    top.appendChild(precoEl);
+
+    // Live profit simulation strip
+    const sim = simularLucroParaPreco(precoItem);
+    const simStrip = document.createElement('div');
+    simStrip.className = 'competitor-sim tabular';
+    if (custoTotalInformado > 0) {
+      simStrip.classList.add(sim.lucro >= 0 ? 'is-profit' : 'is-loss');
+      const leftTxt = document.createElement('span');
+      leftTxt.textContent = sim.lucro >= 0
+        ? `Se igualar: Lucro ${formatarBRL(sim.lucro)}`
+        : `Se igualar: Prejuízo ${formatarBRL(sim.lucro)}`;
+      const rightTxt = document.createElement('span');
+      rightTxt.textContent = `Margem ${formatarPct(sim.margem)}`;
+      simStrip.appendChild(leftTxt);
+      simStrip.appendChild(rightTxt);
+    } else {
+      simStrip.textContent = `Líquido após ML + envio: ${formatarBRL(sim.lucro)} (informe o custo acima para ver o lucro)`;
+    }
+
+    // Actions
     const acoes = document.createElement('div');
     acoes.className = 'competitor-actions';
+
+    const btnCompetir = document.createElement('button');
+    btnCompetir.type = 'button';
+    btnCompetir.className = 'btn-mini btn-mini-accent';
+    btnCompetir.textContent = 'Competir (-R$ 1)';
+    btnCompetir.addEventListener('click', () => {
+      const alvo = Math.max(0.01, precoItem - 1);
+      aplicarPrecoParaCompetir(alvo, precoItem, `Preço definido em ${formatarBRL(alvo)}`);
+    });
+
+    const btnComparar = document.createElement('button');
+    btnComparar.type = 'button';
+    btnComparar.className = 'btn-mini btn-mini-outline';
+    btnComparar.textContent = 'Comparar';
+    btnComparar.addEventListener('click', () => {
+      document.getElementById('precoConcorrente').value = precoItem.toFixed(2);
+      calcularLucro();
+      salvarEstado();
+      mostrarToast(`Referência: ${formatarBRL(precoItem)}`);
+    });
 
     const btnCopiar = document.createElement('button');
     btnCopiar.type = 'button';
@@ -575,21 +934,21 @@ function renderizarConcorrentes(lista) {
     btnCopiar.textContent = 'Copiar título';
     btnCopiar.addEventListener('click', () => copiarTitulo(item.title, btnCopiar));
 
-    const btnUsar = document.createElement('button');
-    btnUsar.type = 'button';
-    btnUsar.className = 'btn-mini btn-mini-accent';
-    btnUsar.textContent = 'Usar como referência';
-    btnUsar.addEventListener('click', () => {
-      document.getElementById('precoConcorrente').value = Number(item.price).toFixed(2);
-      calcularLucro();
-      salvarEstado();
-      mostrarToast(`Referência atualizada: ${formatarBRL(item.price)}`);
-    });
+    const btnRemover = document.createElement('button');
+    btnRemover.type = 'button';
+    btnRemover.className = 'btn-mini btn-mini-delete';
+    btnRemover.title = 'Remover concorrente';
+    btnRemover.setAttribute('aria-label', 'Remover concorrente');
+    btnRemover.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    btnRemover.addEventListener('click', () => removerConcorrente(item.id));
 
+    acoes.appendChild(btnCompetir);
+    acoes.appendChild(btnComparar);
     acoes.appendChild(btnCopiar);
-    acoes.appendChild(btnUsar);
+    acoes.appendChild(btnRemover);
 
     card.appendChild(top);
+    card.appendChild(simStrip);
     card.appendChild(acoes);
     listaEl.appendChild(card);
   });
@@ -635,13 +994,20 @@ function carregarEstado() {
     if (salvo.precoConcorrente !== undefined) document.getElementById('precoConcorrente').value = salvo.precoConcorrente;
     if (salvo.buscaProduto !== undefined) {
       document.getElementById('buscaProduto').value = salvo.buscaProduto;
-      if (salvo.buscaProduto.trim()) renderizarLinkBuscaDireta(salvo.buscaProduto.trim());
     }
 
-    if (Array.isArray(salvo.resultadosSalvos) && salvo.resultadosSalvos.length > 0) {
-      state.resultadosSalvos = salvo.resultadosSalvos;
-      renderizarConcorrentes(state.resultadosSalvos);
-      atualizarPaginacao();
+    if (Array.isArray(salvo.resultadosSalvos)) {
+      state.resultadosSalvos = salvo.resultadosSalvos
+        .filter(item => item && Number(item.price) > 0)
+        .map((item, idx) => ({
+          id: item.id || Date.now() + idx,
+          title: item.title || 'Anúncio Mercado Livre',
+          price: Number(item.price),
+          permalink: normalizarUrlSegura(item.permalink),
+          full: Boolean(item.full),
+          freteGratis: Boolean(item.freteGratis),
+          premium: Boolean(item.premium)
+        }));
     }
   } catch (e) {}
 }
@@ -654,23 +1020,24 @@ function limparDadosSalvos() {
   state.faixaPeso = '0.5';
   state.frete = 'gratis';
   state.resultadosSalvos = [];
-  state.termoAtual = '';
-  state.offsetAtual = 0;
-  state.totalResultados = 0;
   state.listaRecolhida = false;
+  state.formTags = { full: false, freteGratis: false, premium: false };
 
   document.getElementById('precoVenda').value = '';
   document.getElementById('custoAquisicao').value = '';
   document.getElementById('custoFixo').value = '';
   document.getElementById('buscaProduto').value = '';
   document.getElementById('precoConcorrente').value = '';
-  document.getElementById('listaConcorrentes').innerHTML = '';
+  document.getElementById('concTitulo').value = '';
+  document.getElementById('concPreco').value = '';
+  document.getElementById('concUrl').value = '';
+  document.getElementById('concTextoColado').value = '';
   document.getElementById('listaConcorrentes').classList.remove('is-collapsed');
-  document.getElementById('linkBuscaDireta').innerHTML = '';
-  document.getElementById('controlesLista').style.display = 'none';
-  document.getElementById('paginacaoConcorrentes').style.display = 'none';
 
+  atualizarFormTagsUI();
   atualizarControlesUI();
+  renderizarAtalhosML('');
+  renderizarConcorrentes();
   calcularLucro();
   mostrarToast('Dados limpos');
 }
@@ -732,14 +1099,68 @@ function inicializar() {
     });
   });
 
-  document.getElementById('buscaProduto').addEventListener('keydown', e => {
-    if (e.key === 'Enter') pesquisarConcorrentes();
+  // Search shortcuts
+  const buscaEl = document.getElementById('buscaProduto');
+  buscaEl.addEventListener('input', e => {
+    renderizarAtalhosML(e.target.value);
+    salvarEstado();
   });
-  document.getElementById('btnBuscarConcorrentes').addEventListener('click', () => pesquisarConcorrentes(0, false));
+  buscaEl.addEventListener('keydown', e => {
+    if (e.key === 'Enter') abrirBuscaML();
+  });
+  document.getElementById('btnAbrirML').addEventListener('click', abrirBuscaML);
+
+  // Competitor modes
+  document.querySelectorAll('[data-modo-concorrente]').forEach(btn => {
+    btn.addEventListener('click', () => alternarModoConcorrente(btn.dataset.modoConcorrente));
+  });
+
+  // Tag toggles
+  document.getElementById('tagConcFull').addEventListener('click', () => {
+    state.formTags.full = !state.formTags.full;
+    atualizarFormTagsUI();
+  });
+  document.getElementById('tagConcFreteGratis').addEventListener('click', () => {
+    state.formTags.freteGratis = !state.formTags.freteGratis;
+    atualizarFormTagsUI();
+  });
+  document.getElementById('tagConcPremium').addEventListener('click', () => {
+    state.formTags.premium = !state.formTags.premium;
+    atualizarFormTagsUI();
+  });
+
+  // Add / Extract competitors
+  document.getElementById('btnAdicionarConcorrente').addEventListener('click', adicionarConcorrenteManual);
+  ['concTitulo', 'concPreco', 'concUrl'].forEach(id => {
+    document.getElementById(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') adicionarConcorrenteManual();
+    });
+  });
+  document.getElementById('btnColarClipboard').addEventListener('click', colarDaAreaTransferencia);
+  document.getElementById('btnExtrairConcorrentes').addEventListener('click', importarTextoColado);
+
+  // Market summary quick-compete buttons
+  document.getElementById('btnBaterMenor').addEventListener('click', () => {
+    const stats = getEstatisticasConcorrentes();
+    if (!stats) return;
+    const alvo = Math.max(0.01, stats.menor - 1);
+    aplicarPrecoParaCompetir(alvo, stats.menor, `Batendo o menor preço (${formatarBRL(alvo)})`);
+  });
+  document.getElementById('btnIgualarMenor').addEventListener('click', () => {
+    const stats = getEstatisticasConcorrentes();
+    if (!stats) return;
+    aplicarPrecoParaCompetir(stats.menor, stats.menor, `Igualando o menor preço (${formatarBRL(stats.menor)})`);
+  });
+  document.getElementById('btnUsarMedia').addEventListener('click', () => {
+    const stats = getEstatisticasConcorrentes();
+    if (!stats) return;
+    aplicarPrecoParaCompetir(stats.medio, stats.medio, `Usando preço médio (${formatarBRL(stats.medio)})`);
+  });
+
+  // List controls
+  document.getElementById('btnOrdenarLista').addEventListener('click', alternarOrdemConcorrentes);
   document.getElementById('btnRecolherLista').addEventListener('click', alternarRecolherLista);
-  document.getElementById('btnPaginaAnterior').addEventListener('click', () => navegarPagina(-1));
-  document.getElementById('btnProximaPagina').addEventListener('click', () => navegarPagina(1));
-  document.getElementById('btnCarregarMais').addEventListener('click', carregarMaisResultados);
+  document.getElementById('btnLimparConcorrentes').addEventListener('click', limparListaConcorrentes);
   document.getElementById('btnLimparTopo').addEventListener('click', limparDadosSalvos);
 
   document.getElementById('btnVerResumoMobile').addEventListener('click', () => {
@@ -747,7 +1168,10 @@ function inicializar() {
   });
 
   carregarEstado();
+  atualizarFormTagsUI();
   atualizarControlesUI();
+  renderizarAtalhosML(buscaEl.value);
+  renderizarConcorrentes();
   calcularLucro();
 }
 

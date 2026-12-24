@@ -178,52 +178,137 @@
           </div>
         </section>
 
-        <!-- Section 3: Competitors -->
+        <!-- Section 2: Competitors Comparator -->
         <section class="card" aria-labelledby="sec3Title">
           <div class="card-header">
             <div class="card-title-group">
               <span class="step-badge">2</span>
               <div>
                 <h2 id="sec3Title" class="card-title">Comparar com Concorrentes</h2>
-                <p class="card-caption">Pesquise anúncios ou informe um preço de referência</p>
+                <p class="card-caption">Pesquise no Mercado Livre, registre anúncios e simule o preço ideal para competir</p>
               </div>
             </div>
           </div>
 
+          <!-- ML Filtered Search Shortcuts -->
           <div class="field">
-            <label for="buscaProduto" class="field-label">Pesquisar no Mercado Livre</label>
+            <label for="buscaProduto" class="field-label">
+              <span>Pesquisar produto no Mercado Livre</span>
+              <span class="field-hint">Abre com filtro aplicado</span>
+            </label>
             <div class="search-row">
               <div class="search-input-wrap">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                 <input type="text" id="buscaProduto" class="text-input" placeholder="Ex.: Mi Band 10 Xiaomi">
               </div>
-              <button type="button" id="btnBuscarConcorrentes" class="btn-primary">Buscar</button>
+              <button type="button" id="btnAbrirML" class="btn-primary">
+                <span>Abrir ML</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              </button>
             </div>
-            <div id="linkBuscaDireta" class="external-link-box"></div>
+            <div id="atalhosML" class="ml-shortcuts" aria-label="Atalhos de pesquisa no Mercado Livre"></div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Add Competitor Modes -->
+          <div class="field">
+            <div class="field-label">
+              <span>Adicionar anúncios concorrentes</span>
+              <span class="field-hint">Salvo automaticamente</span>
+            </div>
+            <div class="segmented segmented-compact" role="tablist" aria-label="Modo de cadastro de concorrente">
+              <button type="button" id="tabModoManual" class="seg-btn is-active" data-modo-concorrente="manual" role="tab" aria-selected="true">
+                <span class="seg-title">+ Cadastro rápido</span>
+              </button>
+              <button type="button" id="tabModoColar" class="seg-btn" data-modo-concorrente="colar" role="tab" aria-selected="false">
+                <span class="seg-title">Colar texto do ML</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Manual Entry Form -->
+          <div id="painelModoManual" class="entry-panel">
+            <div class="comp-form-grid">
+              <div class="field">
+                <label for="concTitulo" class="field-label">Título ou nome do concorrente</label>
+                <input type="text" id="concTitulo" class="plain-input" placeholder="Ex.: Mi Band 10 Global Lacrada">
+              </div>
+              <div class="field">
+                <label for="concPreco" class="field-label">Preço (R$)</label>
+                <div class="money-input-wrap">
+                  <span class="money-prefix">R$</span>
+                  <input type="number" id="concPreco" class="money-input" inputmode="decimal" step="0.01" min="0" placeholder="0,00">
+                </div>
+              </div>
+            </div>
+
+            <div class="comp-tags-row">
+              <button type="button" class="mini-toggle" id="tagConcFull" aria-pressed="false">⚡ Full</button>
+              <button type="button" class="mini-toggle" id="tagConcFreteGratis" aria-pressed="false">Frete grátis</button>
+              <button type="button" class="mini-toggle" id="tagConcPremium" aria-pressed="false">Sem juros (Premium)</button>
+            </div>
+
+            <div class="comp-optional-row">
+              <input type="url" id="concUrl" class="plain-input plain-input-sm" placeholder="Link do anúncio no Mercado Livre (opcional)">
+              <button type="button" id="btnAdicionarConcorrente" class="btn-primary btn-add-comp">+ Adicionar</button>
+            </div>
+          </div>
+
+          <!-- Smart Paste Panel -->
+          <div id="painelModoColar" class="entry-panel hidden">
+            <label for="concTextoColado" class="field-label">
+              <span>Cole o texto copiado do app ou site do Mercado Livre</span>
+            </label>
+            <textarea id="concTextoColado" class="paste-textarea" rows="4" placeholder="Exemplo (pode colar 1 ou vários anúncios):&#10;Smartband Xiaomi Mi Band 10 Preta Full R$ 289,90&#10;Relógio Mi Band 10 Global Frete grátis R$ 274,50 https://produto.mercadolivre.com.br/..."></textarea>
+            <div class="paste-actions">
+              <button type="button" id="btnColarClipboard" class="btn-secondary">Colar da área de transferência</button>
+              <button type="button" id="btnExtrairConcorrentes" class="btn-primary">Extrair e adicionar</button>
+            </div>
+          </div>
+
+          <!-- Market Summary & 1-Click Compete -->
+          <div id="resumoMercadoBox" class="market-summary hidden">
+            <div class="market-kpi-grid">
+              <div class="market-kpi">
+                <span class="market-kpi-label">Menor preço</span>
+                <strong id="kpiMenorPreco" class="market-kpi-val is-best tabular">R$ 0,00</strong>
+              </div>
+              <div class="market-kpi">
+                <span class="market-kpi-label">Preço médio</span>
+                <strong id="kpiMedioPreco" class="market-kpi-val tabular">R$ 0,00</strong>
+              </div>
+              <div class="market-kpi">
+                <span class="market-kpi-label">Maior preço</span>
+                <strong id="kpiMaiorPreco" class="market-kpi-val tabular">R$ 0,00</strong>
+              </div>
+            </div>
+
+            <div class="compete-quick-bar">
+              <span class="compete-quick-label">Simular preço:</span>
+              <button type="button" id="btnBaterMenor" class="btn-mini btn-mini-accent">Bater menor (- R$ 1)</button>
+              <button type="button" id="btnIgualarMenor" class="btn-mini btn-mini-outline">Igualar menor</button>
+              <button type="button" id="btnUsarMedia" class="btn-mini btn-mini-outline">Usar média</button>
+            </div>
           </div>
 
           <div id="controlesLista" class="list-controls" style="display:none;">
             <span id="resumoLista" class="list-summary"></span>
-            <button type="button" id="btnRecolherLista" class="btn-secondary">Recolher lista</button>
+            <div class="list-controls-actions">
+              <button type="button" id="btnOrdenarLista" class="btn-secondary btn-xs">Ordem: Menor preço</button>
+              <button type="button" id="btnRecolherLista" class="btn-secondary btn-xs">Recolher</button>
+              <button type="button" id="btnLimparConcorrentes" class="btn-secondary btn-xs btn-danger-ghost">Limpar lista</button>
+            </div>
           </div>
 
           <div id="listaConcorrentes" class="competitor-list"></div>
-
-          <div id="paginacaoConcorrentes" class="pagination-bar" style="display:none;">
-            <div class="pagination-nav">
-              <button type="button" id="btnPaginaAnterior" class="btn-secondary">← Anterior</button>
-              <span id="infoPagina" class="page-label"></span>
-              <button type="button" id="btnProximaPagina" class="btn-secondary">Próxima →</button>
-            </div>
-            <button type="button" id="btnCarregarMais" class="btn-secondary">Carregar mais</button>
-          </div>
 
           <div class="divider"></div>
 
           <div class="field">
             <label for="precoConcorrente" class="field-label">
               <span>Preço de Referência do Concorrente</span>
-              <span class="field-hint">Opcional</span>
+              <span class="field-hint">Comparação direta</span>
             </label>
             <div class="money-input-wrap">
               <span class="money-prefix">R$</span>
