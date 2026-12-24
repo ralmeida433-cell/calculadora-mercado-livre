@@ -128,11 +128,18 @@
 
           <div class="divider"></div>
 
+          <p class="shipping-section-hint">
+            Parâmetros de envio (opcionais): marque os itens abaixo para incluí-los na conta — toque novamente na opção marcada para desmarcar.
+          </p>
+
           <!-- Shipping Modality -->
           <div class="field">
-            <span class="field-label">Modalidade de Envio</span>
+            <span class="field-label">
+              <span>Modalidade de Envio</span>
+              <span id="statusModalidade" class="param-status">Não marcado</span>
+            </span>
             <div class="segmented" role="group" aria-label="Modalidade de Envio">
-              <button type="button" class="seg-btn is-active" data-modalidade="full" aria-pressed="true">
+              <button type="button" class="seg-btn" data-modalidade="full" aria-pressed="false">
                 <span class="seg-title">Full / Coleta</span>
                 <span class="seg-sub">Agência / Mercado Envios</span>
               </button>
@@ -145,9 +152,12 @@
 
           <!-- Weight Chips -->
           <div class="field">
-            <span class="field-label">Faixa de Peso</span>
+            <span class="field-label">
+              <span>Faixa de Peso</span>
+              <span id="statusPeso" class="param-status">Não marcado</span>
+            </span>
             <div class="chip-group" role="group" aria-label="Faixa de Peso">
-              <button type="button" class="chip-btn is-active" data-peso="0.5" aria-pressed="true">Até 500 g</button>
+              <button type="button" class="chip-btn" data-peso="0.5" aria-pressed="false">Até 500 g</button>
               <button type="button" class="chip-btn" data-peso="1" aria-pressed="false">500 g – 1 kg</button>
               <button type="button" class="chip-btn" data-peso="2" aria-pressed="false">1 – 2 kg</button>
               <button type="button" class="chip-btn" data-peso="5" aria-pressed="false">2 – 5 kg</button>
@@ -159,12 +169,12 @@
           <div class="field">
             <span class="field-label">
               <span>Frete Grátis</span>
-              <span class="field-hint">Obrigatório acima de R$ 79</span>
+              <span id="statusFrete" class="param-status">Não marcado</span>
             </span>
             <div class="segmented" role="group" aria-label="Frete Grátis">
-              <button type="button" class="seg-btn is-active" data-frete="gratis" aria-pressed="true">
+              <button type="button" class="seg-btn" data-frete="gratis" aria-pressed="false">
                 <span class="seg-title">Com Frete Grátis</span>
-                <span class="seg-sub">Custo por faixa de peso</span>
+                <span class="seg-sub">Acima de R$ 79 (por peso)</span>
               </button>
               <button type="button" class="seg-btn" data-frete="sem" aria-pressed="false">
                 <span class="seg-title">Sem Frete Grátis</span>
@@ -173,7 +183,7 @@
             </div>
             <div id="freteAbaixo79Nota" class="context-note hidden">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-              <span>Para vendas abaixo de R$ 79, aplica-se a taxa operacional fixa por faixa de peso (em vez da tabela de frete grátis).</span>
+              <span>Para vendas abaixo de R$ 79, aplica-se a taxa operacional fixa conforme a modalidade e faixa de peso marcadas.</span>
             </div>
           </div>
         </section>
@@ -379,7 +389,7 @@
               <div class="statement-row">
                 <div class="statement-label">
                   Frete / Operacional
-                  <span id="resFreteSub" class="statement-sub">Frete grátis · Até 500 g</span>
+                  <span id="resFreteSub" class="statement-sub">Não considerado (nenhum parâmetro marcado)</span>
                 </div>
                 <div id="resFrete" class="statement-val is-deduction tabular">R$ 0,00</div>
               </div>

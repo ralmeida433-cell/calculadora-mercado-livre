@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'calculadora_ml_estado_v2';
+const STORAGE_KEY = 'calculadora_ml_estado_v3';
+const LEGACY_STORAGE_KEY = 'calculadora_ml_estado_v2';
 
 const CATEGORIAS = [
   { id: 'eletronicos', nome: 'Eletrônicos e Áudio', classico: 0.11, premium: 0.16 },
@@ -24,9 +25,9 @@ const CATEGORIAS = [
 const state = {
   categoria: 'eletronicos',
   tipoAnuncio: 'classico',
-  modalidadeEnvio: 'full',
-  faixaPeso: '0.5',
-  frete: 'gratis',
+  modalidadeEnvio: '',
+  faixaPeso: '',
+  frete: '',
   modoConcorrente: 'manual',
   ordemConcorrentes: 'preco', // 'preco' | 'recente'
   resultadosSalvos: [],
@@ -99,69 +100,108 @@ function indicarSalvo() {
   }, 2400);
 }
 
-function calcularCustoEnvio(precoVenda, modalidade, peso, freteOpcao) {
+function calcularCustoEnvio(precoVenda, modalidade, pesoStr, freteOpcao) {
   if (precoVenda <= 0) return 0;
+  const peso = pesoStr ? parseFloat(pesoStr) : 0;
+
   if (precoVenda < 79) {
     if (modalidade === 'flex') {
       return Math.min(precoVenda * 0.5, 6.50);
     }
-    let operacional = 6.25;
-    if (peso <= 0.5) operacional = 5.65;
-    else if (peso <= 1) operacional = 6.50;
-    else if (peso <= 2) operacional = 8.15;
-    else operacional = 11.90;
-    return precoVenda < 19 ? Math.min(precoVenda * 0.5, operacional) : operacional;
+    if (modalidade === 'full' && peso > 0) {
+      let operacional = 6.25;
+      if (peso <= 0.5) operacional = 5.65;
+      else if (peso <= 1) operacional = 6.50;
+      else if (peso <= 2) operacional = 8.15;
+      else operacional = 11.90;
+      return precoVenda < 19 ? Math.min(precoVenda * 0.5, operacional) : operacional;
+    }
+    return 0;
   }
-  if (freteOpcao === 'sem') return 0;
-  if (peso <= 0.5) return 18.90;
-  if (peso <= 1) return 21.90;
-  if (peso <= 2) return 25.90;
-  if (peso <= 5) return 34.90;
-  return 48.90;
+
+  if (freteOpcao === 'gratis' && peso > 0) {
+    if (peso <= 0.5) return 18.90;
+    if (peso <= 1) return 21.90;
+    if (peso <= 2) return 25.90;
+    if (peso <= 5) return 34.90;
+    return 48.90;
+  }
+
+  return 0;
+}
+
+function getDescricaoEnvio(precoVenda, modalidade, pesoStr, freteOpcao) {
+  if (!modalidade && !pesoStr && !freteOpcao) {
+    return 'Não considerado (nenhum parâmetro marcado)';
+  }
+  if (precoVenda <= 0) {
+    return 'Parâmetros marcados (aguardando preço de venda)';
+  }
+  if (precoVenda < 79) {
+    if (modalidade === 'flex') return 'Taxa fixa Flex (abaixo de R$ 79)';
+    if (modalidade === 'full' && pesoStr) return `Taxa operacional · ${getLabelPeso(pesoStr)}`;
+    if (modalidade === 'full') return 'Não considerado (marque a Faixa de Peso)';
+    return 'Não considerado (marque a Modalidade de Envio)';
+  }
+  if (freteOpcao === 'sem') return 'Sem frete grátis (comprador paga o frete)';
+  if (freteOpcao === 'gratis' && pesoStr) return `Frete grátis · ${getLabelPeso(pesoStr)}`;
+  if (freteOpcao === 'gratis') return 'Não considerado (marque a Faixa de Peso)';
+  return 'Não considerado (marque Frete Grátis)';
 }
 
 function simularLucroParaPreco(precoAlvo) {
   const categoria = getCategoriaAtual();
-  const peso = parseFloat(state.faixaPeso) || 0.5;
   const aliquota = state.tipoAnuncio === 'premium' ? categoria.premium : categoria.classico;
   const custoAquisicao = parseNumero('custoAquisicao');
   const custoFixo = parseNumero('custoFixo');
   const totalCustos = custoAquisicao + custoFixo;
   const tarifa = precoAlvo * aliquota;
-  const frete = calcularCustoEnvio(precoAlvo, state.modalidadeEnvio, peso, state.frete);
+  const frete = calcularCustoEnvio(precoAlvo, state.modalidadeEnvio, state.faixaPeso, state.frete);
   const lucro = precoAlvo - tarifa - frete - totalCustos;
   const margem = precoAlvo > 0 ? (lucro / precoAlvo) * 100 : 0;
   return { lucro, margem, tarifa, frete, totalCustos };
 }
 
-function calcularPontoEquilibrio(totalCustos, aliquota, modalidade, peso, freteOpcao) {
+function calcularPontoEquilibrio(totalCustos, aliquota, modalidade, pesoStr, freteOpcao) {
   if (totalCustos <= 0) return 0;
   const candidatos = [];
 
-  const freteAlto = calcularCustoEnvio(79, modalidade, peso, freteOpcao);
+  const pSemFrete = totalCustos / (1 - aliquota);
+  if (pSemFrete > 0) candidatos.push(pSemFrete);
+
+  const freteAlto = calcularCustoEnvio(79, modalidade, pesoStr, freteOpcao);
   const pAlto = (totalCustos + freteAlto) / (1 - aliquota);
   if (pAlto >= 79) candidatos.push(pAlto);
 
-  const freteMedio = calcularCustoEnvio(50, modalidade, peso, freteOpcao);
+  const freteMedio = calcularCustoEnvio(50, modalidade, pesoStr, freteOpcao);
   const pMedio = (totalCustos + freteMedio) / (1 - aliquota);
   if (pMedio >= 19 && pMedio < 79) candidatos.push(pMedio);
 
-  const pBaixoMetade = totalCustos / (0.5 - aliquota);
-  if (pBaixoMetade > 0 && pBaixoMetade < 19) candidatos.push(pBaixoMetade);
+  if (modalidade === 'flex' || (modalidade === 'full' && pesoStr)) {
+    const pBaixoMetade = totalCustos / (0.5 - aliquota);
+    if (pBaixoMetade > 0 && pBaixoMetade < 19) candidatos.push(pBaixoMetade);
 
-  const freteOp = modalidade === 'flex' ? 6.50 : calcularCustoEnvio(50, modalidade, peso, freteOpcao);
-  const pBaixoFixo = (totalCustos + freteOp) / (1 - aliquota);
-  if (pBaixoFixo > 0 && pBaixoFixo < 19) candidatos.push(pBaixoFixo);
+    const freteOp = modalidade === 'flex' ? 6.50 : calcularCustoEnvio(50, modalidade, pesoStr, freteOpcao);
+    const pBaixoFixo = (totalCustos + freteOp) / (1 - aliquota);
+    if (pBaixoFixo > 0 && pBaixoFixo < 19) candidatos.push(pBaixoFixo);
+  }
 
   const validos = candidatos
     .filter(p => Number.isFinite(p) && p > 0)
     .filter(p => {
-      const lucro = p - p * aliquota - calcularCustoEnvio(p, modalidade, peso, freteOpcao) - totalCustos;
+      const lucro = p - p * aliquota - calcularCustoEnvio(p, modalidade, pesoStr, freteOpcao) - totalCustos;
       return lucro >= -0.02;
     })
     .sort((a, b) => a - b);
 
   return validos.length > 0 ? validos[0] : pAlto;
+}
+
+function atualizarStatusParametro(id, marcado) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = marcado ? '✓ Marcado' : 'Não marcado';
+  el.classList.toggle('is-selected', marcado);
 }
 
 function atualizarControlesUI() {
@@ -187,27 +227,30 @@ function atualizarControlesUI() {
   });
 
   document.querySelectorAll('[data-modalidade]').forEach(btn => {
-    const active = btn.dataset.modalidade === state.modalidadeEnvio;
+    const active = Boolean(state.modalidadeEnvio) && btn.dataset.modalidade === state.modalidadeEnvio;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
 
   document.querySelectorAll('[data-peso]').forEach(btn => {
-    const active = btn.dataset.peso === state.faixaPeso;
+    const active = Boolean(state.faixaPeso) && btn.dataset.peso === state.faixaPeso;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
 
   document.querySelectorAll('[data-frete]').forEach(btn => {
-    const active = btn.dataset.frete === state.frete;
+    const active = Boolean(state.frete) && btn.dataset.frete === state.frete;
     btn.classList.toggle('is-active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
+
+  atualizarStatusParametro('statusModalidade', Boolean(state.modalidadeEnvio));
+  atualizarStatusParametro('statusPeso', Boolean(state.faixaPeso));
+  atualizarStatusParametro('statusFrete', Boolean(state.frete));
 }
 
 function calcularLucro() {
   const categoria = getCategoriaAtual();
-  const peso = parseFloat(state.faixaPeso) || 0.5;
   const precoVenda = parseNumero('precoVenda');
   const custoAquisicao = parseNumero('custoAquisicao');
   const custoFixo = parseNumero('custoFixo');
@@ -215,16 +258,17 @@ function calcularLucro() {
 
   const aliquota = state.tipoAnuncio === 'premium' ? categoria.premium : categoria.classico;
   const tarifaMarketplace = precoVenda * aliquota;
-  const custoFrete = calcularCustoEnvio(precoVenda, state.modalidadeEnvio, peso, state.frete);
+  const custoFrete = calcularCustoEnvio(precoVenda, state.modalidadeEnvio, state.faixaPeso, state.frete);
   const totalCustos = custoAquisicao + custoFixo;
   const lucroLiquido = precoVenda - tarifaMarketplace - custoFrete - totalCustos;
   const margem = precoVenda > 0 ? (lucroLiquido / precoVenda) * 100 : 0;
   const roi = totalCustos > 0 ? (lucroLiquido / totalCustos) * 100 : 0;
-  const pontoEquilibrio = calcularPontoEquilibrio(totalCustos, aliquota, state.modalidadeEnvio, peso, state.frete);
+  const pontoEquilibrio = calcularPontoEquilibrio(totalCustos, aliquota, state.modalidadeEnvio, state.faixaPeso, state.frete);
 
-  // Contextual shipping note when price < 79
+  // Contextual shipping note when price < 79 and any shipping option is active
   const freteNote = document.getElementById('freteAbaixo79Nota');
-  if (precoVenda > 0 && precoVenda < 79) {
+  const algumEnvioMarcado = Boolean(state.modalidadeEnvio || state.faixaPeso || state.frete);
+  if (precoVenda > 0 && precoVenda < 79 && algumEnvioMarcado) {
     freteNote.classList.remove('hidden');
   } else {
     freteNote.classList.add('hidden');
@@ -297,10 +341,7 @@ function calcularLucro() {
   document.getElementById('resAliquotaSub').textContent = `${categoria.nome} · ${tipoLabel} (${(aliquota * 100).toFixed(0)}%)`;
   document.getElementById('resTarifa').textContent = tarifaMarketplace > 0 ? `- ${formatarBRL(tarifaMarketplace)}` : formatarBRL(0);
 
-  const envioSub = precoVenda > 0 && precoVenda < 79
-    ? (state.modalidadeEnvio === 'flex' ? 'Taxa fixa Flex (abaixo de R$ 79)' : 'Taxa operacional (abaixo de R$ 79)')
-    : (state.frete === 'sem' ? 'Sem frete grátis' : `Frete grátis · ${getLabelPeso(state.faixaPeso)}`);
-  document.getElementById('resFreteSub').textContent = envioSub;
+  document.getElementById('resFreteSub').textContent = getDescricaoEnvio(precoVenda, state.modalidadeEnvio, state.faixaPeso, state.frete);
   document.getElementById('resFrete').textContent = custoFrete > 0 ? `- ${formatarBRL(custoFrete)}` : formatarBRL(0);
   document.getElementById('resCustos').textContent = totalCustos > 0 ? `- ${formatarBRL(totalCustos)}` : formatarBRL(0);
 
@@ -978,15 +1019,21 @@ function salvarEstado() {
 
 function carregarEstado() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const rawV3 = localStorage.getItem(STORAGE_KEY);
+    const rawLegacy = !rawV3 ? localStorage.getItem(LEGACY_STORAGE_KEY) : null;
+    const raw = rawV3 || rawLegacy;
     if (!raw) return;
     const salvo = JSON.parse(raw);
 
     if (salvo.categoria && CATEGORIAS.some(c => c.id === salvo.categoria)) state.categoria = salvo.categoria;
     if (salvo.tipoAnuncio === 'classico' || salvo.tipoAnuncio === 'premium') state.tipoAnuncio = salvo.tipoAnuncio;
-    if (salvo.modalidadeEnvio === 'full' || salvo.modalidadeEnvio === 'flex') state.modalidadeEnvio = salvo.modalidadeEnvio;
-    if (salvo.faixaPeso) state.faixaPeso = String(salvo.faixaPeso);
-    if (salvo.frete === 'gratis' || salvo.frete === 'sem') state.frete = salvo.frete;
+
+    // Only restore shipping selections from v3 (explicitly chosen by user)
+    if (rawV3) {
+      if (salvo.modalidadeEnvio === 'full' || salvo.modalidadeEnvio === 'flex') state.modalidadeEnvio = salvo.modalidadeEnvio;
+      if (['0.5', '1', '2', '5', '10'].includes(String(salvo.faixaPeso))) state.faixaPeso = String(salvo.faixaPeso);
+      if (salvo.frete === 'gratis' || salvo.frete === 'sem') state.frete = salvo.frete;
+    }
 
     if (salvo.precoVenda !== undefined) document.getElementById('precoVenda').value = salvo.precoVenda;
     if (salvo.custoAquisicao !== undefined) document.getElementById('custoAquisicao').value = salvo.custoAquisicao;
@@ -1014,11 +1061,12 @@ function carregarEstado() {
 
 function limparDadosSalvos() {
   localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
   state.categoria = 'eletronicos';
   state.tipoAnuncio = 'classico';
-  state.modalidadeEnvio = 'full';
-  state.faixaPeso = '0.5';
-  state.frete = 'gratis';
+  state.modalidadeEnvio = '';
+  state.faixaPeso = '';
+  state.frete = '';
   state.resultadosSalvos = [];
   state.listaRecolhida = false;
   state.formTags = { full: false, freteGratis: false, premium: false };
@@ -1067,7 +1115,8 @@ function inicializar() {
 
   document.querySelectorAll('[data-modalidade]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.modalidadeEnvio = btn.dataset.modalidade;
+      const val = btn.dataset.modalidade;
+      state.modalidadeEnvio = state.modalidadeEnvio === val ? '' : val;
       atualizarControlesUI();
       calcularLucro();
       salvarEstado();
@@ -1076,7 +1125,8 @@ function inicializar() {
 
   document.querySelectorAll('[data-peso]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.faixaPeso = btn.dataset.peso;
+      const val = btn.dataset.peso;
+      state.faixaPeso = state.faixaPeso === val ? '' : val;
       atualizarControlesUI();
       calcularLucro();
       salvarEstado();
@@ -1085,7 +1135,8 @@ function inicializar() {
 
   document.querySelectorAll('[data-frete]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.frete = btn.dataset.frete;
+      const val = btn.dataset.frete;
+      state.frete = state.frete === val ? '' : val;
       atualizarControlesUI();
       calcularLucro();
       salvarEstado();
